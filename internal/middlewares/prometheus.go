@@ -14,8 +14,9 @@ import (
 var DefaultMetricPath = "/metrics"
 
 type Prometheus struct {
-	requestCounter  *prometheus.CounterVec
-	requestDuration *prometheus.HistogramVec
+	requestCounter         *prometheus.CounterVec
+	requestDuration        *prometheus.HistogramVec
+	requestDurationSummary *prometheus.SummaryVec
 }
 
 func NewPrometheus() *Prometheus {
@@ -33,6 +34,14 @@ func NewPrometheus() *Prometheus {
 				Name:    "api_request_duration_seconds",
 				Help:    "Histogram of response latencies for API requests.",
 				Buckets: []float64{.1, .3, .6, 1, 3},
+			},
+			[]string{"method", "path"},
+		),
+		requestDurationSummary: factory.NewSummaryVec(
+			prometheus.SummaryOpts{
+				Name:       "api_request_duration_seconds_summary",
+				Help:       "Summary of response latencies for API requests.",
+				Objectives: map[float64]float64{0.5: 0.05, 0.9: 0.01, 0.99: 0.001},
 			},
 			[]string{"method", "path"},
 		),
@@ -59,6 +68,7 @@ func (p *Prometheus) Middleware(c *gin.Context) {
 
 	p.requestCounter.WithLabelValues(method, url, status).Inc()
 	p.requestDuration.WithLabelValues(method, url).Observe(elapsed)
+	p.requestDurationSummary.WithLabelValues(method, url).Observe(elapsed)
 }
 
 func getUrlAndMethodFromContext(c *gin.Context) (url string, method string) {
