@@ -105,9 +105,6 @@ services:
       GRAFANA_HOST: grafana
       GRAFANA_PORT: 3000
     volumes:
-      # - "${TLS_CERT_FILE}:/cert.pem:ro"
-      # - "${TLS_KEY_FILE}:/key.pem:ro"
-      - /etc/letsencrypt:/etc/letsencrypt:ro
       # - ./html:/usr/share/nginx/html:ro
       - ./configs/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
     networks:

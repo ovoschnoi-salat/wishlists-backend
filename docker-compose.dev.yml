@@ -17,3 +17,9 @@ services:
   db:
     ports:
       - "5432:5432"
+
+
+  nginx:
+    volumes:
+      - "${TLS_CERT_FILE}:/cert.pem:ro"
+      - "${TLS_KEY_FILE}:/key.pem:ro"

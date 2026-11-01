@@ -5,3 +5,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: sdkfvjb3489gf
       GF_USERS_ALLOW_SIGN_UP: false
       GF_SERVER_PROTOCOL: http
+
+  nginx:
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt:ro
