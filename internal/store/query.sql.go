@@ -136,7 +136,6 @@ const checkUserHasAccessToWish = `-- name: CheckUserHasAccessToWish :one
 SELECT COUNT(*) wishlist_items
 FROM wishlist_items
 WHERE wishlist_items.id = $1
-  AND wishlist_items.reserved_by IS NULL
   AND EXISTS(SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
              FROM wishlists
              WHERE wishlists.id = wishlist_items.wishlist_id

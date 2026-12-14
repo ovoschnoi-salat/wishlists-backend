@@ -201,7 +201,6 @@ WHERE list_id = $1 AND user_id = $2;
 SELECT COUNT(*) wishlist_items
 FROM wishlist_items
 WHERE wishlist_items.id = $1
-  AND wishlist_items.reserved_by IS NULL
   AND EXISTS(SELECT *
              FROM wishlists
              WHERE wishlists.id = wishlist_items.wishlist_id
