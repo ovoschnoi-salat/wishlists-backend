@@ -7,5 +7,8 @@ services:
       GF_SERVER_PROTOCOL: http
 
   nginx:
+    environment:
+      TLS_CERT_FILE: "${TLS_CERT_FILE}"
+      TLS_KEY_FILE: "${TLS_KEY_FILE}"
     volumes:
       - /etc/letsencrypt:/etc/letsencrypt:ro

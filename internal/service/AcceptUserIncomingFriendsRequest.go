@@ -5,12 +5,12 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 )
 
 // AcceptUserIncomingFriendsRequest godoc
@@ -21,6 +21,7 @@ import (
 // @Param friend_id query int true "Friend ID"
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 204
 func (s *Service) AcceptUserIncomingFriendsRequest(c *gin.Context) {
@@ -37,16 +38,15 @@ func (s *Service) AcceptUserIncomingFriendsRequest(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.AcceptFriendsRequest(c, store.AcceptFriendsRequestParams{
-		UserIDFrom: friendID,
-		UserIDTo:   authData.User.ID,
+	err = s.withLockedUsers(c, authData.User.ID, friendID, func(q *store.Queries) error {
+		accepted, err := acceptIncomingRequest(c, q, authData.User.ID, friendID)
+		if err == nil && !accepted {
+			return pgx.ErrNoRows
+		}
+		return err
 	})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to accept friends request: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestErrCode, errors.New("failed to accept friends request: no rows affected"))
+		sendAccessError(c, fmt.Errorf("accepting friend request: %w", err), codes.FriendNotFoundErrCode)
 		return
 	}
 

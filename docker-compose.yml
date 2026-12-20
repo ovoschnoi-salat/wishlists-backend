@@ -96,8 +96,6 @@ services:
     environment:
       PORT: "${PORT}"
       DOMAIN: "${DOMAIN:-_}"
-      TLS_CERT_FILE: "${TLS_CERT_FILE}"
-      TLS_KEY_FILE: "${TLS_KEY_FILE}"
       BACKEND_PREFIX: "api"
       BACKEND_HOST: "backend"
       BACKEND_PORT: "8000"

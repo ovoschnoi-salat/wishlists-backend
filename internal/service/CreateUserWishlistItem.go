@@ -6,7 +6,6 @@ import (
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -47,6 +46,7 @@ type WishlistItem struct {
 // @Param item body CreateWishlistItemRequest true "request body"
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 200 {object} WishlistItem
 func (s *Service) CreateUserWishlistItem(c *gin.Context) {
@@ -68,19 +68,6 @@ func (s *Service) CreateUserWishlistItem(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.CheckUserOwnsWishlist(c, store.CheckUserOwnsWishlistParams{
-		ID:      req.WishlistID,
-		OwnerID: authData.User.ID,
-	})
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error checking access to wishlist: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestErrCode, errors.New("no access to wishlist"))
-		return
-	}
-
 	item, err := s.db.CreateWish(c, store.CreateWishParams{
 		WishlistID:  req.WishlistID,
 		OwnerID:     authData.User.ID,
@@ -91,7 +78,7 @@ func (s *Service) CreateUserWishlistItem(c *gin.Context) {
 		Reservable:  req.Reservable,
 	})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error creating item: %w", err))
+		sendAccessError(c, fmt.Errorf("creating item: %w", err), codes.NotFoundErrCode)
 		return
 	}
 

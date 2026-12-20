@@ -1,0 +1,107 @@
+package go_unit_tests
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"gitlab.ozon.ru/ob/mkk/kepler/serr"
+	"go.uber.org/mock/gomock"
+
+	"gitlab.ozon.ru/ob/mkk/harry-mkk-basic/internal/pkg/database/mocks"
+	"gitlab.ozon.ru/ob/mkk/harry-mkk-basic/internal/repository/external_key/entity"
+)
+
+func TestRepository_GetUnprocessedWBKey(t *testing.T) {
+	t.Parallel()
+
+	testErr := serr.New(t.Context(), "test")
+	const wantQuery = "\nSELECT inn, key, status, error \n" +
+		"FROM external_key_wb \n" +
+		"WHERE status = 'new' AND error IS NULL\n" +
+		"ORDER BY inn ASC\nLIMIT 1;\n"
+
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, r *Repository)
+		want    func(t *testing.T, key *entity.WBKey)
+		wantErr func(t *testing.T, err error)
+	}{
+		{
+			name: "Get_err",
+			setup: func(t *testing.T, r *Repository) {
+				ctrl := gomock.NewController(t)
+
+				queryExecutor := mocks.NewMockQueryExecutor(ctrl)
+				r.executor = queryExecutor
+				queryExecutor.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, dest any, query string, args ...any) error {
+						assert.Equal(t, &entity.WBKey{}, dest)
+						assert.Equal(t, wantQuery, query)
+						assert.Equal(t, 0, len(args))
+						return testErr
+					})
+				queryExecutor.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, dest any, query string, args ...any) error {
+						assert.Equal(t, &entity.WBKey{}, dest)
+						assert.Equal(t, wantQuery, query)
+						assert.Equal(t, 0, len(args))
+						return testErr
+					})
+
+				// next mocks
+			},
+			want: func(t *testing.T, key *entity.WBKey) {
+				assert.Nil(t, key)
+			},
+			wantErr: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, testErr)
+			},
+		},
+		{
+			name: "success",
+			setup: func(t *testing.T, r *Repository) {
+				ctrl := gomock.NewController(t)
+
+				queryExecutor := mocks.NewMockQueryExecutor(ctrl)
+				r.executor = queryExecutor
+				queryExecutor.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, dest any, query string, args ...any) error {
+						assert.Equal(t, &entity.WBKey{}, dest)
+						assert.Equal(t, wantQuery, query)
+						assert.Equal(t, 0, len(args))
+						key, ok := dest.(*entity.WBKey)
+						if !ok || key == nil {
+							return testErr
+						}
+						*key = entity.WBKey{
+							INN: "0000000000", Key: "test-wb-key", Status: "new",
+						}
+						return nil
+					}).Times(2)
+			},
+			want: func(t *testing.T, key *entity.WBKey) {
+				assert.Equal(t, &entity.WBKey{
+					INN: "0000000000", Key: "test-wb-key", Status: "new",
+				}, key)
+			},
+			wantErr: func(t *testing.T, err error) {
+				assert.NoError(t, err)
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := &Repository{}
+
+			test.setup(t, r)
+			key, err := r.GetUnprocessedWBKey(t.Context())
+
+			test.want(t, key)
+			test.wantErr(t, err)
+		})
+	}
+}

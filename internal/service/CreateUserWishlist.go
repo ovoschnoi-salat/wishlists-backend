@@ -52,27 +52,21 @@ func (s *Service) CreateWishlist(c *gin.Context) {
 		return
 	}
 
-	wishlist, err := s.db.CreateWishlist(c, store.CreateWishlistParams{
-		OwnerID:             authData.User.ID,
-		Title:               req.Title,
-		Description:         req.Description,
-		IsPrivate:           req.IsPrivate,
-		SplitRequestPrivacy: splitRequestPrivacy,
-	})
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error creating wishlist: %w", err))
-		return
-	}
-
-	if req.IsPrivate {
-		err := s.db.RecreateWishlistAccessList(c, store.RecreateAccessListParams{
-			WishlistId:    wishlist.ID,
-			OwnerID:       authData.User.ID,
-			NewFriendsIDs: req.UsersWithAccess,
+	var wishlist store.Wishlist
+	err = s.withLockedUsers(c, authData.User.ID, authData.User.ID, func(q *store.Queries) error {
+		var err error
+		wishlist, err = q.CreateWishlist(c, store.CreateWishlistParams{
+			OwnerID: authData.User.ID, Title: req.Title, Description: req.Description,
+			IsPrivate: req.IsPrivate, SplitRequestPrivacy: splitRequestPrivacy,
 		})
 		if err != nil {
-			_ = c.Error(fmt.Errorf("error inserting wishlist access items: %w", err))
+			return err
 		}
+		return replaceWishlistFriendAccess(c, q, wishlist, req.UsersWithAccess)
+	})
+	if err != nil {
+		sendAccessError(c, fmt.Errorf("creating wishlist: %w", err), codes.NotFoundErrCode)
+		return
 	}
 
 	c.JSON(http.StatusOK, mapStoreWishlistToWishlist(wishlist))

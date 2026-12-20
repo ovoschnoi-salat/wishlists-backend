@@ -8,6 +8,7 @@ definitions:
     - 1004
     - 1005
     - 1006
+    - 1007
     - 2001
     - 2002
     - 3001
@@ -22,6 +23,7 @@ definitions:
     - NoAccessErrCode
     - InvalidRequestErrCode
     - InvalidRequestParametersErrCode
+    - ConflictErrCode
     - FriendNotFoundErrCode
     - CantSendRequestToYourselfErrCode
     - WishNotFoundErrCode
@@ -129,6 +131,25 @@ definitions:
     - SplitRequestPrivacyUnknown
     - SplitRequestPrivacyInvisibleToOwner
     - SplitRequestPrivacyVisibleToOwner
+  service.UpdateWishlistRequest:
+    properties:
+      description:
+        type: string
+      is_private:
+        type: boolean
+      split_request_privacy:
+        $ref: '#/definitions/service.SplitRequestPrivacy'
+      title:
+        type: string
+      users_with_access:
+        items:
+          type: integer
+        type: array
+      users_with_link_access:
+        items:
+          type: integer
+        type: array
+    type: object
   service.UserSettings:
     properties:
       displayed_name:
@@ -216,6 +237,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
@@ -248,13 +273,17 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: creates wishlist
+      summary: removes a friend and revokes both users' wishlist access and gift participation
       tags:
       - Friends
   /api/user/friend/request:
@@ -278,13 +307,17 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: creates a friend request to another user
+      summary: sends a friend request or accepts an incoming request from that user
       tags:
       - Friends requests
   /api/user/friend/request/accept:
@@ -304,6 +337,10 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -334,13 +371,17 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: accepts an incoming friend request
+      summary: denies an incoming friend request
       tags:
       - Friends requests
   /api/user/friend/wishlist/item:
@@ -364,6 +405,10 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -400,6 +445,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
@@ -428,13 +477,17 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: reserves friend's wish
+      summary: cancels the user's own reservation
       tags:
       - Friend's Wish
   /api/user/friend/wishlist/wish/reservation/reserve:
@@ -454,6 +507,14 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -484,13 +545,17 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: creates wish split request
+      summary: deletes the user's own split request
       tags:
       - Friend's Wish
     post:
@@ -513,6 +578,14 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -547,6 +620,10 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -725,6 +802,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
@@ -757,18 +838,25 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: creates wishlist
+      summary: deletes wishlist
       tags:
       - User
     patch:
       consumes:
       - application/json
+      description: |-
+        For a private wishlist, an omitted users_with_access preserves friend grants and an empty array clears them.
+        An optional users_with_link_access array retains only the listed existing link grants. Omit it to preserve all link grants.
       parameters:
       - description: Wishlist ID
         in: query
@@ -780,7 +868,7 @@ paths:
         name: wishlist
         required: true
         schema:
-          $ref: '#/definitions/service.CreateWishlistRequest'
+          $ref: '#/definitions/service.UpdateWishlistRequest'
       produces:
       - application/json
       responses:
@@ -796,13 +884,17 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
       security:
       - ApiKeyAuth: []
-      summary: creates wishlist
+      summary: updates wishlist and its access grants
       tags:
       - User
     post:
@@ -847,6 +939,10 @@ paths:
         name: wishlist_id
         required: true
         type: integer
+      - description: Access source (friend or link, defaults to friend)
+        in: query
+        name: source
+        type: string
       produces:
       - application/json
       responses:
@@ -862,6 +958,10 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -937,6 +1037,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
         "500":
           description: Internal Server Error
           schema:
@@ -969,6 +1073,10 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":
@@ -1039,6 +1147,10 @@ paths:
             $ref: '#/definitions/subcodeErrors.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/subcodeErrors.Response'
         "500":

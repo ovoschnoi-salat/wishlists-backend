@@ -5,7 +5,6 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 // @Produce json
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 200 {array} WishlistItem
 func (s *Service) GetUserWishlistItems(c *gin.Context) {
@@ -38,22 +38,11 @@ func (s *Service) GetUserWishlistItems(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.CheckUserOwnsWishlist(c, store.CheckUserOwnsWishlistParams{
-		ID:      wishlistID,
-		OwnerID: authData.User.ID,
-	})
+	items, err := readAuthorizedList(c, s.db, func(q *store.Queries) (int64, error) {
+		return q.CheckWishlistOwnership(c, store.CheckWishlistOwnershipParams{ListID: wishlistID, ActorID: authData.User.ID})
+	}, (*store.Queries).GetWishlistItems)
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error checking access to wish: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestErrCode, errors.New("no access to wishlist"))
-		return
-	}
-
-	items, err := s.db.GetWishlistItems(c, wishlistID)
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error getting wishlist items: %w", err))
+		sendAccessError(c, err, codes.NotFoundErrCode)
 		return
 	}
 

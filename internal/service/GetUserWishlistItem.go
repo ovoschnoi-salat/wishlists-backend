@@ -5,13 +5,11 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
 )
 
 // GetUserWishlistItem godoc
@@ -41,27 +39,9 @@ func (s *Service) GetUserWishlistItem(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.CheckUserOwnsWish(c, store.CheckUserOwnsWishParams{
-		ID:      wishID,
-		OwnerID: authData.User.ID,
-	})
+	wish, err := s.db.GetWish(c, store.GetWishParams{ID: wishID, OwnerID: authData.User.ID})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error checking access to wish: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestErrCode, errors.New("no access to wish"))
-		return
-	}
-
-	// Get wish
-	wish, err := s.db.GetWish(c, wishID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			subcodeErrors.SendResponse(c, http.StatusNotFound, codes.WishNotFoundErrCode, fmt.Errorf("no wish found"))
-			return
-		}
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to get wish: %w", err))
+		sendAccessError(c, err, codes.WishNotFoundErrCode)
 		return
 	}
 

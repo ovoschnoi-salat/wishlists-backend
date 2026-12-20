@@ -5,7 +5,6 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -19,9 +18,11 @@ import (
 // @Router /api/user/wishlist/access [get]
 // @Security ApiKeyAuth
 // @Param wishlist_id query int true "Wishlist ID"
+// @Param source query string false "Access source (friend or link, defaults to friend)"
 // @Produce json
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 200 {array} number
 func (s *Service) GetUserWishlistAccessList(c *gin.Context) {
@@ -38,35 +39,20 @@ func (s *Service) GetUserWishlistAccessList(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.CheckUserOwnsWishlist(c, store.CheckUserOwnsWishlistParams{
-		ID:      wishlistID,
-		OwnerID: authData.User.ID,
+	source := c.DefaultQuery("source", "friend")
+	if source != "friend" && source != "link" {
+		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestParametersErrCode, nil)
+		return
+	}
+	ids, err := s.db.GetWishlistAccessList(c, store.GetWishlistAccessListParams{
+		ListID: wishlistID, OwnerID: authData.User.ID, LinkAccess: source == "link",
 	})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error checking access to wish: %w", err))
+		sendAccessError(c, fmt.Errorf("getting wishlist access: %w", err), codes.NotFoundErrCode)
 		return
 	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestErrCode, errors.New("no access to wishlist"))
-		return
+	if ids == nil {
+		ids = []int64{}
 	}
-
-	accessList, err := s.db.GetWishlistAccessList(c, store.GetWishlistAccessListParams{
-		ListID:  wishlistID,
-		OwnerID: authData.User.ID,
-	})
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to get access list: %w", err))
-		return
-	}
-
-	c.JSON(http.StatusOK, mapStoreWishlistAccessListToWishlistAccessList(accessList))
-}
-
-func mapStoreWishlistAccessListToWishlistAccessList(items []store.WishlistAccessList) []int64 {
-	res := make([]int64, len(items))
-	for i, item := range items {
-		res[i] = item.UserID
-	}
-	return res
+	c.JSON(http.StatusOK, ids)
 }

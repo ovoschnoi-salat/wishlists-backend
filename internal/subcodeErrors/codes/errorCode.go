@@ -14,6 +14,7 @@ const (
 	NoAccessErrCode                 ErrorCode = 1004
 	InvalidRequestErrCode           ErrorCode = 1005
 	InvalidRequestParametersErrCode ErrorCode = 1006
+	ConflictErrCode                 ErrorCode = 1007
 
 	FriendNotFoundErrCode            ErrorCode = 2001
 	CantSendRequestToYourselfErrCode ErrorCode = 2002

@@ -95,6 +95,11 @@ type WishlistAccessList struct {
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 }
 
+type WishlistGuestAccess struct {
+	ListID int64 `json:"list_id"`
+	UserID int64 `json:"user_id"`
+}
+
 type WishlistItem struct {
 	ID          int64            `json:"id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
@@ -115,4 +120,10 @@ type WishlistItemsSplitRequest struct {
 	WishID    int64            `json:"wish_id"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UserID    int64            `json:"user_id"`
+}
+
+type WishlistLinkAccess struct {
+	ListID    int64            `json:"list_id"`
+	UserID    int64            `json:"user_id"`
+	CreatedAt pgtype.Timestamp `json:"created_at"`
 }

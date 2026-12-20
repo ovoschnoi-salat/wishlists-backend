@@ -16,7 +16,7 @@ import (
 )
 
 // CreateUserFriendsRequest godoc
-// @Summary creates a friend request to another user
+// @Summary sends a friend request or accepts an incoming request from that user
 // @Tags Friends requests
 // @Router /api/user/friend/request [post]
 // @Security ApiKeyAuth
@@ -24,6 +24,7 @@ import (
 // @Produce json
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 204
 func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
@@ -66,17 +67,34 @@ func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
 		}
 	}
 
-	if !friend.OpenToRequests {
-		subcodeErrors.SendResponse(c, http.StatusNotFound, codes.FriendNotFoundErrCode, nil)
+	if friend.ID == authData.User.ID {
+		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.CantSendRequestToYourselfErrCode, nil)
 		return
 	}
 
-	_, err = s.db.CreateFriendsRequest(c, store.CreateFriendsRequestParams{
-		UserIDFrom: authData.User.ID,
-		UserIDTo:   friend.ID,
+	err = s.withLockedUsers(c, authData.User.ID, friend.ID, func(q *store.Queries) error {
+		pair := store.CheckIfFriendsParams{UserID: authData.User.ID, FriendID: friend.ID}
+		count, err := q.CheckIfFriends(c, pair)
+		if err != nil || count > 0 {
+			return err
+		}
+		accepted, err := acceptIncomingRequest(c, q, authData.User.ID, friend.ID)
+		if err != nil || accepted {
+			return err
+		}
+		outgoing := store.HasFriendsRequestParams{ActorID: authData.User.ID, OtherID: friend.ID}
+		exists, err := q.HasFriendsRequest(c, outgoing)
+		if err != nil || exists {
+			return err
+		}
+		count, err = q.CreateFriendsRequest(c, store.CreateFriendsRequestParams(outgoing))
+		if err == nil && count == 0 {
+			return pgx.ErrNoRows
+		}
+		return err
 	})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error creating friendship: %w", err))
+		sendAccessError(c, fmt.Errorf("sending friend request: %w", err), codes.FriendNotFoundErrCode)
 		return
 	}
 

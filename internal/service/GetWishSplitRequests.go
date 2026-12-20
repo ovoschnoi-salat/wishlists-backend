@@ -5,13 +5,11 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
 	"github.com/samber/lo"
 )
 
@@ -47,38 +45,11 @@ func (s *Service) GetWishSplitRequests(c *gin.Context) {
 		return
 	}
 
-	// Get wishlist item
-	wishlist, err := s.db.GetWishlistByWishId(c, wishID)
+	splitRequests, err := readAuthorizedList(c, s.db, func(q *store.Queries) (int64, error) {
+		return q.CheckWishSplitRequestsAccess(c, store.CheckWishSplitRequestsAccessParams{WishID: wishID, ActorID: authData.User.ID})
+	}, (*store.Queries).GetWishSplitRequests)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			subcodeErrors.SendResponse(c, http.StatusNotFound, codes.WishNotFoundErrCode, fmt.Errorf("no wish found"))
-			return
-		}
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to get item: %w", err))
-		return
-	}
-
-	if wishlist.OwnerID != authData.User.ID {
-		access, err := s.db.CheckIfUserHasAccessToWishlist(c, store.CheckIfUserHasAccessToWishlistParams{
-			ID:       wishlist.ID,
-			FriendID: authData.User.ID,
-		})
-		if err != nil {
-			subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to check item access: %w", err))
-			return
-		}
-		if access == 0 {
-			subcodeErrors.SendResponse(c, http.StatusNotFound, codes.WishNotFoundErrCode, fmt.Errorf("no items found"))
-			return
-		}
-	} else if wishlist.SplitRequestPrivacy == store.SplitRequestPrivacyInvisibleToOwner {
-		subcodeErrors.SendResponse(c, http.StatusNotFound, codes.WishNotFoundErrCode, fmt.Errorf("no access to split requests"))
-		return
-	}
-
-	splitRequests, err := s.db.GetWishSplitRequests(c, wishID)
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to get wish split requests: %w", err))
+		sendAccessError(c, err, codes.WishNotFoundErrCode)
 		return
 	}
 

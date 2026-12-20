@@ -5,7 +5,7 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -30,6 +30,7 @@ type FriendWishlist struct {
 // @Produce json
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 200 {array} FriendWishlist
 func (s *Service) GetUserFriendWishlists(c *gin.Context) {
@@ -46,25 +47,15 @@ func (s *Service) GetUserFriendWishlists(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.CheckIfFriends(c, store.CheckIfFriendsParams{
-		UserID:   authData.User.ID,
-		FriendID: friendID,
+	wishlists, err := readAuthorizedList(c, s.db, func(q *store.Queries) (int64, error) {
+		return q.CheckFriendWishlistCollectionAccess(c, store.CheckFriendWishlistCollectionAccessParams{
+			OwnerID: friendID, ActorID: authData.User.ID,
+		})
+	}, func(q *store.Queries, ctx context.Context, ownerID int64) ([]store.Wishlist, error) {
+		return q.GetFriendWishlists(ctx, store.GetFriendWishlistsParams{OwnerID: ownerID, ActorID: authData.User.ID})
 	})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to check friendship: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InvalidRequestParametersErrCode, errors.New("no friendship found"))
-		return
-	}
-
-	wishlists, err := s.db.GetFriendWishlists(c, store.GetFriendWishlistsParams{
-		OwnerID: friendID,
-		UserID:  authData.User.ID,
-	})
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("failed to get friend wishlists: %w", err))
+		sendAccessError(c, fmt.Errorf("getting friend wishlists: %w", err), codes.FriendNotFoundErrCode)
 		return
 	}
 

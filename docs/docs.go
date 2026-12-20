@@ -17,11 +17,6 @@ const docTemplate = `{
     "paths": {
         "/api/shared/wishlist": {
             "get": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "produces": [
                     "application/json"
                 ],
@@ -57,22 +52,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friend": {
-            "delete": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friend": {
+            "delete": {
                 "consumes": [
                     "application/json"
                 ],
@@ -82,7 +83,7 @@ const docTemplate = `{
                 "tags": [
                     "Friends"
                 ],
-                "summary": "creates wishlist",
+                "summary": "removes a friend and revokes both users' wishlist access and gift participation",
                 "parameters": [
                     {
                         "type": "integer",
@@ -108,29 +109,35 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friend/request": {
-            "post": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friend/request": {
+            "post": {
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Friends requests"
                 ],
-                "summary": "creates a friend request to another user",
+                "summary": "sends a friend request or accepts an incoming request from that user",
                 "parameters": [
                     {
                         "type": "string",
@@ -156,22 +163,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/user/friend/request/accept": {
             "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "tags": [
                     "Friends requests"
                 ],
@@ -201,26 +214,32 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/user/friend/request/deny": {
             "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "tags": [
                     "Friends requests"
                 ],
-                "summary": "accepts an incoming friend request",
+                "summary": "denies an incoming friend request",
                 "parameters": [
                     {
                         "type": "integer",
@@ -246,22 +265,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friend/wishlist/item": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friend/wishlist/item": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -297,22 +322,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friend/wishlist/items": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friend/wishlist/items": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -351,26 +382,32 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/user/friend/wishlist/wish/reservation/cancel": {
             "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "tags": [
                     "Friend's Wish"
                 ],
-                "summary": "reserves friend's wish",
+                "summary": "cancels the user's own reservation",
                 "parameters": [
                     {
                         "type": "integer",
@@ -396,22 +433,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/user/friend/wishlist/wish/reservation/reserve": {
             "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "tags": [
                     "Friend's Wish"
                 ],
@@ -441,22 +484,34 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friend/wishlist/wish/split-request": {
-            "post": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friend/wishlist/wish/split-request": {
+            "post": {
                 "consumes": [
                     "application/json"
                 ],
@@ -492,24 +547,36 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "tags": [
                     "Friend's Wish"
                 ],
-                "summary": "creates wish split request",
+                "summary": "deletes the user's own split request",
                 "parameters": [
                     {
                         "type": "integer",
@@ -535,22 +602,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friend/wishlists": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friend/wishlists": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -589,22 +662,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friends": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friends": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -634,16 +713,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friends/requests/incoming": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friends/requests/incoming": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -673,16 +752,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friends/requests/incoming/count": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friends/requests/incoming/count": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -709,16 +788,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/friends/requests/outcoming": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/friends/requests/outcoming": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -748,16 +827,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/settings": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/settings": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -778,14 +857,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "consumes": [
                     "application/json"
                 ],
@@ -829,16 +908,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wish": {
-            "delete": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wish": {
+            "delete": {
                 "consumes": [
                     "application/json"
                 ],
@@ -874,22 +953,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wishlist": {
-            "post": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wishlist": {
+            "post": {
                 "consumes": [
                     "application/json"
                 ],
@@ -936,14 +1021,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "consumes": [
                     "application/json"
                 ],
@@ -953,7 +1038,7 @@ const docTemplate = `{
                 "tags": [
                     "User"
                 ],
-                "summary": "creates wishlist",
+                "summary": "deletes wishlist",
                 "parameters": [
                     {
                         "type": "integer",
@@ -979,20 +1064,27 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
+                "description": "For a private wishlist, an omitted users_with_access preserves friend grants and an empty array clears them.\nAn optional users_with_link_access array retains only the listed existing link grants. Omit it to preserve all link grants.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1002,7 +1094,7 @@ const docTemplate = `{
                 "tags": [
                     "User"
                 ],
-                "summary": "creates wishlist",
+                "summary": "updates wishlist and its access grants",
                 "parameters": [
                     {
                         "type": "integer",
@@ -1017,7 +1109,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.CreateWishlistRequest"
+                            "$ref": "#/definitions/service.UpdateWishlistRequest"
                         }
                     }
                 ],
@@ -1040,22 +1132,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wishlist/access": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wishlist/access": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1070,6 +1168,12 @@ const docTemplate = `{
                         "name": "wishlist_id",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Access source (friend or link, defaults to friend)",
+                        "name": "source",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1094,22 +1198,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wishlist/item": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wishlist/item": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1157,14 +1267,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "consumes": [
                     "application/json"
                 ],
@@ -1205,20 +1315,26 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "consumes": [
                     "application/json"
                 ],
@@ -1263,22 +1379,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wishlist/item/split-requests": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wishlist/item/split-requests": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1326,16 +1448,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wishlist/items": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wishlist/items": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1374,22 +1496,28 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
-            }
-        },
-        "/api/user/wishlists": {
-            "get": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/user/wishlists": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1419,7 +1547,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/subcodeErrors.Response"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         }
     },
@@ -1435,6 +1568,7 @@ const docTemplate = `{
                 1004,
                 1005,
                 1006,
+                1007,
                 2001,
                 2002,
                 3001,
@@ -1448,6 +1582,7 @@ const docTemplate = `{
                 "NoAccessErrCode",
                 "InvalidRequestErrCode",
                 "InvalidRequestParametersErrCode",
+                "ConflictErrCode",
                 "FriendNotFoundErrCode",
                 "CantSendRequestToYourselfErrCode",
                 "WishNotFoundErrCode",
@@ -1609,6 +1744,35 @@ const docTemplate = `{
                 "SplitRequestPrivacyInvisibleToOwner",
                 "SplitRequestPrivacyVisibleToOwner"
             ]
+        },
+        "service.UpdateWishlistRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "is_private": {
+                    "type": "boolean"
+                },
+                "split_request_privacy": {
+                    "$ref": "#/definitions/service.SplitRequestPrivacy"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "users_with_access": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "users_with_link_access": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
         },
         "service.UserSettings": {
             "type": "object",

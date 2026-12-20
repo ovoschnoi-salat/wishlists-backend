@@ -5,12 +5,12 @@ import (
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 )
 
 // DeleteUserWish godoc
@@ -23,6 +23,7 @@ import (
 // @Produce	json
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
+// @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 204
 func (s *Service) DeleteUserWish(c *gin.Context) {
@@ -39,26 +40,15 @@ func (s *Service) DeleteUserWish(c *gin.Context) {
 		return
 	}
 
-	count, err := s.db.CheckUserOwnsWish(c, store.CheckUserOwnsWishParams{
-		ID:      wishID,
-		OwnerID: authData.User.ID,
+	err = s.withLockedUsers(c, authData.User.ID, authData.User.ID, func(q *store.Queries) error {
+		count, err := q.DeleteWish(c, store.DeleteWishParams{ID: wishID, OwnerID: authData.User.ID})
+		if err == nil && count == 0 {
+			return pgx.ErrNoRows
+		}
+		return err
 	})
 	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error checking access to wish: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestErrCode, errors.New("no access to wish"))
-		return
-	}
-
-	count, err = s.db.DeleteWish(c, wishID)
-	if err != nil {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("error deleting wish: %w", err))
-		return
-	}
-	if count == 0 {
-		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, errors.New("error deleting wish: no rows affected"))
+		sendAccessError(c, err, codes.WishNotFoundErrCode)
 		return
 	}
 

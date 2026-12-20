@@ -11,36 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const acceptFriendsRequest = `-- name: AcceptFriendsRequest :execrows
-WITH deleted_request AS (
-    DELETE FROM friends_requests
-        WHERE user_id_to = $1 AND user_id_from = $2 OR user_id_to = $2 AND user_id_from = $1
-        RETURNING user_id_to, user_id_from)
-INSERT
-INTO friends (user_id, friend_id)
-SELECT user_id_from, user_id_to
-FROM deleted_request
-UNION
-SELECT user_id_to, user_id_from
-FROM deleted_request
-`
-
-type AcceptFriendsRequestParams struct {
-	UserIDTo   int64 `json:"user_id_to"`
-	UserIDFrom int64 `json:"user_id_from"`
-}
-
-func (q *Queries) AcceptFriendsRequest(ctx context.Context, arg AcceptFriendsRequestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acceptFriendsRequest, arg.UserIDTo, arg.UserIDFrom)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const addToFriends = `-- name: AddToFriends :execrows
-INSERT
-INTO friends (user_id, friend_id)
+const addToFriends = `-- name: AddToFriends :exec
+INSERT INTO friends (user_id, friend_id)
 VALUES ($1, $2),
        ($2, $1)
 ON CONFLICT DO NOTHING
@@ -51,29 +23,17 @@ type AddToFriendsParams struct {
 	FriendID int64 `json:"friend_id"`
 }
 
-func (q *Queries) AddToFriends(ctx context.Context, arg AddToFriendsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, addToFriends, arg.UserID, arg.FriendID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) AddToFriends(ctx context.Context, arg AddToFriendsParams) error {
+	_, err := q.db.Exec(ctx, addToFriends, arg.UserID, arg.FriendID)
+	return err
 }
 
 const cancelWishlistItemReservation = `-- name: CancelWishlistItemReservation :execrows
 UPDATE wishlist_items
 SET updated_at  = NOW(),
     reserved_by = NULL
-WHERE wishlist_items.id = $1
-  AND wishlist_items.reserved_by = $2
-  AND EXISTS(SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
-             FROM wishlists
-             WHERE wishlists.id = wishlist_items.wishlist_id
-               AND EXISTS(SELECT user_id, friend_id, created_at FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-               AND (wishlists.is_private = FALSE OR
-                    EXISTS(SELECT list_id, user_id, owner_id, created_at
-                           FROM wishlist_access_list
-                           WHERE wishlist_access_list.list_id = wishlists.id
-                             AND wishlist_access_list.user_id = $2)))
+WHERE id = $1
+  AND reserved_by = $2
 `
 
 type CancelWishlistItemReservationParams struct {
@@ -87,6 +47,47 @@ func (q *Queries) CancelWishlistItemReservation(ctx context.Context, arg CancelW
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const checkFriendWishlistCollectionAccess = `-- name: CheckFriendWishlistCollectionAccess :one
+SELECT user_id
+FROM friends
+WHERE user_id = $1
+  AND friend_id = $2
+`
+
+type CheckFriendWishlistCollectionAccessParams struct {
+	OwnerID int64 `json:"owner_id"`
+	ActorID int64 `json:"actor_id"`
+}
+
+func (q *Queries) CheckFriendWishlistCollectionAccess(ctx context.Context, arg CheckFriendWishlistCollectionAccessParams) (int64, error) {
+	row := q.db.QueryRow(ctx, checkFriendWishlistCollectionAccess, arg.OwnerID, arg.ActorID)
+	var user_id int64
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const checkGuestWishlistAccess = `-- name: CheckGuestWishlistAccess :one
+SELECT w.id
+FROM wishlists w
+WHERE w.id = $1
+  AND EXISTS (
+      SELECT 1 FROM wishlist_guest_access a
+      WHERE a.list_id = w.id AND a.user_id = $2::bigint
+  )
+`
+
+type CheckGuestWishlistAccessParams struct {
+	ListID  int64 `json:"list_id"`
+	ActorID int64 `json:"actor_id"`
+}
+
+func (q *Queries) CheckGuestWishlistAccess(ctx context.Context, arg CheckGuestWishlistAccessParams) (int64, error) {
+	row := q.db.QueryRow(ctx, checkGuestWishlistAccess, arg.ListID, arg.ActorID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const checkIfFriends = `-- name: CheckIfFriends :one
@@ -108,127 +109,89 @@ func (q *Queries) CheckIfFriends(ctx context.Context, arg CheckIfFriendsParams) 
 	return count, err
 }
 
-const checkIfUserHasAccessToWishlist = `-- name: CheckIfUserHasAccessToWishlist :one
-SELECT COUNT(*)
-FROM wishlists
-WHERE wishlists.id = $1
-  AND EXISTS(SELECT user_id, friend_id, created_at FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-  AND (wishlists.is_private = FALSE OR
-       EXISTS(SELECT list_id, user_id, owner_id, created_at
-              FROM wishlist_access_list
-              WHERE wishlist_access_list.list_id = $1
-                AND wishlist_access_list.user_id = $2))
+const checkWishSplitRequestsAccess = `-- name: CheckWishSplitRequestsAccess :one
+SELECT i.id
+FROM wishlist_items i
+JOIN wishlists w ON w.id = i.wishlist_id
+WHERE i.id = $1
+  AND ((w.owner_id = $2::bigint AND w.split_request_privacy = 'visible_to_owner')
+    OR EXISTS (SELECT 1 FROM wishlist_guest_access a WHERE a.list_id = w.id AND a.user_id = $2))
 `
 
-type CheckIfUserHasAccessToWishlistParams struct {
-	ID       int64 `json:"id"`
-	FriendID int64 `json:"friend_id"`
+type CheckWishSplitRequestsAccessParams struct {
+	WishID  int64 `json:"wish_id"`
+	ActorID int64 `json:"actor_id"`
 }
 
-func (q *Queries) CheckIfUserHasAccessToWishlist(ctx context.Context, arg CheckIfUserHasAccessToWishlistParams) (int64, error) {
-	row := q.db.QueryRow(ctx, checkIfUserHasAccessToWishlist, arg.ID, arg.FriendID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+func (q *Queries) CheckWishSplitRequestsAccess(ctx context.Context, arg CheckWishSplitRequestsAccessParams) (int64, error) {
+	row := q.db.QueryRow(ctx, checkWishSplitRequestsAccess, arg.WishID, arg.ActorID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
-const checkUserHasAccessToWish = `-- name: CheckUserHasAccessToWish :one
-SELECT COUNT(*) wishlist_items
-FROM wishlist_items
-WHERE wishlist_items.id = $1
-  AND EXISTS(SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
-             FROM wishlists
-             WHERE wishlists.id = wishlist_items.wishlist_id
-               AND EXISTS(SELECT user_id, friend_id, created_at FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-               AND (wishlists.is_private = FALSE OR
-                    EXISTS(SELECT list_id, user_id, owner_id, created_at
-                           FROM wishlist_access_list
-                           WHERE wishlist_access_list.list_id = wishlists.id
-                             AND wishlist_access_list.user_id = $2)))
-`
-
-type CheckUserHasAccessToWishParams struct {
-	ID       int64 `json:"id"`
-	FriendID int64 `json:"friend_id"`
-}
-
-func (q *Queries) CheckUserHasAccessToWish(ctx context.Context, arg CheckUserHasAccessToWishParams) (int64, error) {
-	row := q.db.QueryRow(ctx, checkUserHasAccessToWish, arg.ID, arg.FriendID)
-	var wishlist_items int64
-	err := row.Scan(&wishlist_items)
-	return wishlist_items, err
-}
-
-const checkUserOwnsWish = `-- name: CheckUserOwnsWish :one
-SELECT COUNT(*) wishlist_items
-FROM wishlist_items
-WHERE id = $1
-  AND owner_id  = $2
-`
-
-type CheckUserOwnsWishParams struct {
-	ID      int64 `json:"id"`
-	OwnerID int64 `json:"owner_id"`
-}
-
-func (q *Queries) CheckUserOwnsWish(ctx context.Context, arg CheckUserOwnsWishParams) (int64, error) {
-	row := q.db.QueryRow(ctx, checkUserOwnsWish, arg.ID, arg.OwnerID)
-	var wishlist_items int64
-	err := row.Scan(&wishlist_items)
-	return wishlist_items, err
-}
-
-const checkUserOwnsWishlist = `-- name: CheckUserOwnsWishlist :one
-SELECT COUNT(*) wishlists
+const checkWishlistOwnership = `-- name: CheckWishlistOwnership :one
+SELECT id
 FROM wishlists
 WHERE id = $1
-  AND owner_id  = $2
+  AND owner_id = $2
 `
 
-type CheckUserOwnsWishlistParams struct {
-	ID      int64 `json:"id"`
-	OwnerID int64 `json:"owner_id"`
+type CheckWishlistOwnershipParams struct {
+	ListID  int64 `json:"list_id"`
+	ActorID int64 `json:"actor_id"`
 }
 
-func (q *Queries) CheckUserOwnsWishlist(ctx context.Context, arg CheckUserOwnsWishlistParams) (int64, error) {
-	row := q.db.QueryRow(ctx, checkUserOwnsWishlist, arg.ID, arg.OwnerID)
-	var wishlists int64
-	err := row.Scan(&wishlists)
-	return wishlists, err
+func (q *Queries) CheckWishlistOwnership(ctx context.Context, arg CheckWishlistOwnershipParams) (int64, error) {
+	row := q.db.QueryRow(ctx, checkWishlistOwnership, arg.ListID, arg.ActorID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
-const createFriendsRelationship = `-- name: CreateFriendsRelationship :execrows
-INSERT INTO friends (user_id, friend_id)
-VALUES ($1, $2),
-       ($2, $1)
+const convertLinkAccessForFriends = `-- name: ConvertLinkAccessForFriends :exec
+WITH removed AS (
+    DELETE FROM wishlist_link_access a
+    USING wishlists w
+    WHERE a.list_id = w.id
+      AND ((w.owner_id = $1 AND a.user_id = $2)
+        OR (w.owner_id = $2 AND a.user_id = $1))
+    RETURNING a.list_id, a.user_id
+)
+INSERT INTO wishlist_access_list (list_id, owner_id, user_id)
+SELECT r.list_id, w.owner_id, r.user_id
+FROM removed r
+JOIN wishlists w ON w.id = r.list_id
+WHERE w.is_private
+ON CONFLICT DO NOTHING
 `
 
-type CreateFriendsRelationshipParams struct {
-	UserID   int64 `json:"user_id"`
-	FriendID int64 `json:"friend_id"`
+type ConvertLinkAccessForFriendsParams struct {
+	ActorID int64 `json:"actor_id"`
+	OtherID int64 `json:"other_id"`
 }
 
-func (q *Queries) CreateFriendsRelationship(ctx context.Context, arg CreateFriendsRelationshipParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createFriendsRelationship, arg.UserID, arg.FriendID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) ConvertLinkAccessForFriends(ctx context.Context, arg ConvertLinkAccessForFriendsParams) error {
+	_, err := q.db.Exec(ctx, convertLinkAccessForFriends, arg.ActorID, arg.OtherID)
+	return err
 }
 
 const createFriendsRequest = `-- name: CreateFriendsRequest :execrows
 INSERT INTO friends_requests (user_id_from, user_id_to)
-VALUES ($1, $2)
+SELECT $1::bigint, users.id
+FROM users
+WHERE users.id = $2::bigint
+  AND users.open_to_requests
 ON CONFLICT DO NOTHING
 `
 
 type CreateFriendsRequestParams struct {
-	UserIDFrom int64 `json:"user_id_from"`
-	UserIDTo   int64 `json:"user_id_to"`
+	ActorID int64 `json:"actor_id"`
+	OtherID int64 `json:"other_id"`
 }
 
 func (q *Queries) CreateFriendsRequest(ctx context.Context, arg CreateFriendsRequestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createFriendsRequest, arg.UserIDFrom, arg.UserIDTo)
+	result, err := q.db.Exec(ctx, createFriendsRequest, arg.ActorID, arg.OtherID)
 	if err != nil {
 		return 0, err
 	}
@@ -273,29 +236,39 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 
 const createWish = `-- name: CreateWish :one
 INSERT INTO wishlist_items (wishlist_id, owner_id, title, description, price, links, reservable)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+SELECT w.id,
+       w.owner_id,
+       $1,
+       $2,
+       $3,
+       $4,
+       $5
+FROM wishlists w
+WHERE w.id = $6
+  AND w.owner_id = $7
+    FOR KEY SHARE
 RETURNING id, created_at, updated_at, owner_id, wishlist_id, title, description, price, links, reservable, reserved_by
 `
 
 type CreateWishParams struct {
-	WishlistID  int64  `json:"wishlist_id"`
-	OwnerID     int64  `json:"owner_id"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Price       string `json:"price"`
 	Links       []byte `json:"links"`
 	Reservable  bool   `json:"reservable"`
+	WishlistID  int64  `json:"wishlist_id"`
+	OwnerID     int64  `json:"owner_id"`
 }
 
 func (q *Queries) CreateWish(ctx context.Context, arg CreateWishParams) (WishlistItem, error) {
 	row := q.db.QueryRow(ctx, createWish,
-		arg.WishlistID,
-		arg.OwnerID,
 		arg.Title,
 		arg.Description,
 		arg.Price,
 		arg.Links,
 		arg.Reservable,
+		arg.WishlistID,
+		arg.OwnerID,
 	)
 	var i WishlistItem
 	err := row.Scan(
@@ -314,29 +287,36 @@ func (q *Queries) CreateWish(ctx context.Context, arg CreateWishParams) (Wishlis
 	return i, err
 }
 
-const createWishSplitRequest = `-- name: CreateWishSplitRequest :execrows
-INSERT INTO wishlist_items_split_requests (list_id, owner_id, wish_id, user_id)
-VALUES ($1, $2, $3, $4)
+const createWishSplitRequest = `-- name: CreateWishSplitRequest :one
+WITH accessible AS MATERIALIZED (SELECT i.id, w.id AS list_id, w.owner_id
+                                 FROM wishlist_items i
+                                          JOIN wishlists w ON w.id = i.wishlist_id
+                                 WHERE i.id = $1
+                                   AND (w.owner_id = $2::bigint
+                                     OR EXISTS (SELECT 1
+                                                FROM wishlist_guest_access a
+                                                WHERE a.list_id = w.id
+                                                  AND a.user_id = $2))
+                                     FOR KEY SHARE OF i, w),
+     created AS (
+         INSERT INTO wishlist_items_split_requests (list_id, owner_id, wish_id, user_id)
+             SELECT list_id, owner_id, id, $2 FROM accessible
+             ON CONFLICT DO NOTHING
+             RETURNING wish_id)
+SELECT EXISTS (SELECT 1 FROM created) AS changed
+FROM accessible
 `
 
 type CreateWishSplitRequestParams struct {
-	ListID  int64 `json:"list_id"`
-	OwnerID int64 `json:"owner_id"`
 	WishID  int64 `json:"wish_id"`
-	UserID  int64 `json:"user_id"`
+	ActorID int64 `json:"actor_id"`
 }
 
-func (q *Queries) CreateWishSplitRequest(ctx context.Context, arg CreateWishSplitRequestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createWishSplitRequest,
-		arg.ListID,
-		arg.OwnerID,
-		arg.WishID,
-		arg.UserID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) CreateWishSplitRequest(ctx context.Context, arg CreateWishSplitRequestParams) (bool, error) {
+	row := q.db.QueryRow(ctx, createWishSplitRequest, arg.WishID, arg.ActorID)
+	var changed bool
+	err := row.Scan(&changed)
+	return changed, err
 }
 
 const createWishlist = `-- name: CreateWishlist :one
@@ -396,34 +376,43 @@ func (q *Queries) DeleteFriendship(ctx context.Context, arg DeleteFriendshipPara
 	return result.RowsAffected(), nil
 }
 
-const deleteUserFromAccessLists = `-- name: DeleteUserFromAccessLists :execrows
-DELETE
-FROM wishlist_access_list
-WHERE owner_id = $1
-  AND user_id = $2 OR owner_id = $2 AND user_id = $1
+const deleteUserFromAccessLists = `-- name: DeleteUserFromAccessLists :exec
+WITH removed_friend_access AS (
+    DELETE FROM wishlist_access_list
+    WHERE (owner_id = $1 AND user_id = $2)
+       OR (owner_id = $2 AND user_id = $1)
+)
+DELETE FROM wishlist_link_access a
+USING wishlists w
+WHERE a.list_id = w.id
+  AND ((w.owner_id = $1 AND a.user_id = $2)
+    OR (w.owner_id = $2 AND a.user_id = $1))
 `
 
 type DeleteUserFromAccessListsParams struct {
-	OwnerID int64 `json:"owner_id"`
-	UserID  int64 `json:"user_id"`
+	ActorID int64 `json:"actor_id"`
+	OtherID int64 `json:"other_id"`
 }
 
-func (q *Queries) DeleteUserFromAccessLists(ctx context.Context, arg DeleteUserFromAccessListsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteUserFromAccessLists, arg.OwnerID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteUserFromAccessLists(ctx context.Context, arg DeleteUserFromAccessListsParams) error {
+	_, err := q.db.Exec(ctx, deleteUserFromAccessLists, arg.ActorID, arg.OtherID)
+	return err
 }
 
 const deleteWish = `-- name: DeleteWish :execrows
 DELETE
 FROM wishlist_items
 WHERE id = $1
+  AND owner_id = $2
 `
 
-func (q *Queries) DeleteWish(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteWish, id)
+type DeleteWishParams struct {
+	ID      int64 `json:"id"`
+	OwnerID int64 `json:"owner_id"`
+}
+
+func (q *Queries) DeleteWish(ctx context.Context, arg DeleteWishParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWish, arg.ID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
@@ -431,7 +420,10 @@ func (q *Queries) DeleteWish(ctx context.Context, id int64) (int64, error) {
 }
 
 const deleteWishSplitRequest = `-- name: DeleteWishSplitRequest :execrows
-DELETE FROM wishlist_items_split_requests WHERE wish_id = $1 AND user_id = $2
+DELETE
+FROM wishlist_items_split_requests
+WHERE wish_id = $1
+  AND user_id = $2
 `
 
 type DeleteWishSplitRequestParams struct {
@@ -451,45 +443,20 @@ const deleteWishlist = `-- name: DeleteWishlist :execrows
 DELETE
 FROM wishlists
 WHERE id = $1
+  AND owner_id = $2
 `
 
-func (q *Queries) DeleteWishlist(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteWishlist, id)
+type DeleteWishlistParams struct {
+	ID      int64 `json:"id"`
+	OwnerID int64 `json:"owner_id"`
+}
+
+func (q *Queries) DeleteWishlist(ctx context.Context, arg DeleteWishlistParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWishlist, arg.ID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteWishlistAccessItem = `-- name: DeleteWishlistAccessItem :execrows
-DELETE
-FROM wishlist_access_list
-WHERE list_id = $1
-  AND user_id = $2
-`
-
-type DeleteWishlistAccessItemParams struct {
-	ListID int64 `json:"list_id"`
-	UserID int64 `json:"user_id"`
-}
-
-func (q *Queries) DeleteWishlistAccessItem(ctx context.Context, arg DeleteWishlistAccessItemParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteWishlistAccessItem, arg.ListID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteWishlistAccessItems = `-- name: DeleteWishlistAccessItems :exec
-DELETE
-FROM wishlist_access_list
-WHERE list_id = $1
-`
-
-func (q *Queries) DeleteWishlistAccessItems(ctx context.Context, listID int64) error {
-	_, err := q.db.Exec(ctx, deleteWishlistAccessItems, listID)
-	return err
 }
 
 const denyFriendsRequest = `-- name: DenyFriendsRequest :execrows
@@ -512,79 +479,24 @@ func (q *Queries) DenyFriendsRequest(ctx context.Context, arg DenyFriendsRequest
 	return result.RowsAffected(), nil
 }
 
-const getFriendWishlistItems = `-- name: GetFriendWishlistItems :many
-SELECT id, created_at, updated_at, owner_id, wishlist_id, title, description, price, links, reservable, reserved_by
-FROM wishlist_items
-WHERE wishlist_id = $1
-  AND EXISTS(SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
-             FROM wishlists
-             WHERE wishlists.id = $1
-               AND EXISTS(SELECT user_id, friend_id, created_at FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-               AND (wishlists.is_private = FALSE OR
-                    EXISTS(SELECT list_id, user_id, owner_id, created_at
-                           FROM wishlist_access_list
-                           WHERE wishlist_access_list.list_id = $1
-                             AND wishlist_access_list.user_id = $2)))
-ORDER BY wishlist_items.id
-`
-
-type GetFriendWishlistItemsParams struct {
-	WishlistID int64 `json:"wishlist_id"`
-	FriendID   int64 `json:"friend_id"`
-}
-
-func (q *Queries) GetFriendWishlistItems(ctx context.Context, arg GetFriendWishlistItemsParams) ([]WishlistItem, error) {
-	rows, err := q.db.Query(ctx, getFriendWishlistItems, arg.WishlistID, arg.FriendID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []WishlistItem
-	for rows.Next() {
-		var i WishlistItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.OwnerID,
-			&i.WishlistID,
-			&i.Title,
-			&i.Description,
-			&i.Price,
-			&i.Links,
-			&i.Reservable,
-			&i.ReservedBy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getFriendWishlists = `-- name: GetFriendWishlists :many
-SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
-FROM wishlists
-WHERE wishlists.owner_id = $1
-  AND (is_private = FALSE OR
-       id IN (SELECT list_id
-              FROM wishlist_access_list
-              WHERE wishlist_access_list.owner_id = $1
-                AND wishlist_access_list.user_id = $2))
-  AND EXISTS(SELECT user_id, friend_id, created_at FROM friends WHERE friends.user_id = $1 AND friends.friend_id = $2)
-ORDER BY wishlists.id
+SELECT w.id, w.created_at, w.updated_at, w.owner_id, w.title, w.description, w.is_private, w.share_uuid, w.split_request_privacy
+FROM wishlists w
+WHERE w.owner_id = $1
+  AND EXISTS (
+      SELECT 1 FROM wishlist_guest_access a
+      WHERE a.list_id = w.id AND a.user_id = $2::bigint
+  )
+ORDER BY w.id
 `
 
 type GetFriendWishlistsParams struct {
 	OwnerID int64 `json:"owner_id"`
-	UserID  int64 `json:"user_id"`
+	ActorID int64 `json:"actor_id"`
 }
 
 func (q *Queries) GetFriendWishlists(ctx context.Context, arg GetFriendWishlistsParams) ([]Wishlist, error) {
-	rows, err := q.db.Query(ctx, getFriendWishlists, arg.OwnerID, arg.UserID)
+	rows, err := q.db.Query(ctx, getFriendWishlists, arg.OwnerID, arg.ActorID)
 	if err != nil {
 		return nil, err
 	}
@@ -646,6 +558,40 @@ func (q *Queries) GetFriends(ctx context.Context, userID int64) ([]User, error) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const getGuestWish = `-- name: GetGuestWish :one
+SELECT i.id, i.created_at, i.updated_at, i.owner_id, i.wishlist_id, i.title, i.description, i.price, i.links, i.reservable, i.reserved_by
+FROM wishlist_items i
+WHERE i.id = $1
+  AND EXISTS (SELECT 1
+              FROM wishlist_guest_access a
+              WHERE a.list_id = i.wishlist_id
+                AND a.user_id = $2::bigint)
+`
+
+type GetGuestWishParams struct {
+	WishID  int64 `json:"wish_id"`
+	ActorID int64 `json:"actor_id"`
+}
+
+func (q *Queries) GetGuestWish(ctx context.Context, arg GetGuestWishParams) (WishlistItem, error) {
+	row := q.db.QueryRow(ctx, getGuestWish, arg.WishID, arg.ActorID)
+	var i WishlistItem
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OwnerID,
+		&i.WishlistID,
+		&i.Title,
+		&i.Description,
+		&i.Price,
+		&i.Links,
+		&i.Reservable,
+		&i.ReservedBy,
+	)
+	return i, err
 }
 
 const getIncomingFriendsRequests = `-- name: GetIncomingFriendsRequests :many
@@ -734,7 +680,7 @@ func (q *Queries) GetOutcomingFriendsRequests(ctx context.Context, userIDFrom in
 const getSharedWishlist = `-- name: GetSharedWishlist :one
 SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
 FROM wishlists
-WHERE share_uuid = $1
+WHERE share_uuid = $1 FOR KEY SHARE
 `
 
 func (q *Queries) GetSharedWishlist(ctx context.Context, shareUuid pgtype.UUID) (Wishlist, error) {
@@ -752,6 +698,19 @@ func (q *Queries) GetSharedWishlist(ctx context.Context, shareUuid pgtype.UUID) 
 		&i.SplitRequestPrivacy,
 	)
 	return i, err
+}
+
+const getSharedWishlistOwner = `-- name: GetSharedWishlistOwner :one
+SELECT owner_id
+FROM wishlists
+WHERE share_uuid = $1
+`
+
+func (q *Queries) GetSharedWishlistOwner(ctx context.Context, shareUuid pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getSharedWishlistOwner, shareUuid)
+	var owner_id int64
+	err := row.Scan(&owner_id)
+	return owner_id, err
 }
 
 const getUser = `-- name: GetUser :one
@@ -798,29 +757,6 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 	return i, err
 }
 
-const getUserWishlist = `-- name: GetUserWishlist :one
-SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
-FROM wishlists
-WHERE id = $1
-`
-
-func (q *Queries) GetUserWishlist(ctx context.Context, id int64) (Wishlist, error) {
-	row := q.db.QueryRow(ctx, getUserWishlist, id)
-	var i Wishlist
-	err := row.Scan(
-		&i.ID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.OwnerID,
-		&i.Title,
-		&i.Description,
-		&i.IsPrivate,
-		&i.ShareUuid,
-		&i.SplitRequestPrivacy,
-	)
-	return i, err
-}
-
 const getUserWishlists = `-- name: GetUserWishlists :many
 SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
 FROM wishlists
@@ -862,10 +798,16 @@ const getWish = `-- name: GetWish :one
 SELECT id, created_at, updated_at, owner_id, wishlist_id, title, description, price, links, reservable, reserved_by
 FROM wishlist_items
 WHERE id = $1
+  AND owner_id = $2
 `
 
-func (q *Queries) GetWish(ctx context.Context, id int64) (WishlistItem, error) {
-	row := q.db.QueryRow(ctx, getWish, id)
+type GetWishParams struct {
+	ID      int64 `json:"id"`
+	OwnerID int64 `json:"owner_id"`
+}
+
+func (q *Queries) GetWish(ctx context.Context, arg GetWishParams) (WishlistItem, error) {
+	row := q.db.QueryRow(ctx, getWish, arg.ID, arg.OwnerID)
 	var i WishlistItem
 	err := row.Scan(
 		&i.ID,
@@ -883,10 +825,26 @@ func (q *Queries) GetWish(ctx context.Context, id int64) (WishlistItem, error) {
 	return i, err
 }
 
+const getWishOwner = `-- name: GetWishOwner :one
+SELECT w.owner_id
+FROM wishlists w
+         JOIN wishlist_items i ON i.wishlist_id = w.id
+WHERE i.id = $1
+`
+
+func (q *Queries) GetWishOwner(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, getWishOwner, id)
+	var owner_id int64
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}
+
 const getWishSplitRequests = `-- name: GetWishSplitRequests :many
-SELECT id, created_at, updated_at, username, displayed_name, photo_url, open_to_requests, language
-FROM users
-WHERE id IN (SELECT user_id FROM wishlist_items_split_requests WHERE wish_id = $1)
+SELECT u.id, u.created_at, u.updated_at, u.username, u.displayed_name, u.photo_url, u.open_to_requests, u.language
+FROM wishlist_items_split_requests r
+JOIN users u ON u.id = r.user_id
+WHERE r.wish_id = $1
+ORDER BY u.id
 `
 
 func (q *Queries) GetWishSplitRequests(ctx context.Context, wishID int64) ([]User, error) {
@@ -918,71 +876,35 @@ func (q *Queries) GetWishSplitRequests(ctx context.Context, wishID int64) ([]Use
 	return items, nil
 }
 
-const getWishlistAccessList = `-- name: GetWishlistAccessList :many
-SELECT list_id, user_id, owner_id, created_at
-FROM wishlist_access_list
-WHERE list_id = $1
-  AND owner_id = $2
+const getWishlistAccessList = `-- name: GetWishlistAccessList :one
+SELECT CASE WHEN $1::boolean THEN
+           ARRAY(SELECT a.user_id FROM wishlist_link_access a WHERE a.list_id = w.id ORDER BY a.user_id)
+       ELSE
+           ARRAY(SELECT a.user_id FROM wishlist_access_list a WHERE a.list_id = w.id ORDER BY a.user_id)
+       END::bigint[] AS user_ids
+FROM wishlists w
+WHERE w.id = $2
+  AND w.owner_id = $3
 `
 
 type GetWishlistAccessListParams struct {
-	ListID  int64 `json:"list_id"`
-	OwnerID int64 `json:"owner_id"`
+	LinkAccess bool  `json:"link_access"`
+	ListID     int64 `json:"list_id"`
+	OwnerID    int64 `json:"owner_id"`
 }
 
-func (q *Queries) GetWishlistAccessList(ctx context.Context, arg GetWishlistAccessListParams) ([]WishlistAccessList, error) {
-	rows, err := q.db.Query(ctx, getWishlistAccessList, arg.ListID, arg.OwnerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []WishlistAccessList
-	for rows.Next() {
-		var i WishlistAccessList
-		if err := rows.Scan(
-			&i.ListID,
-			&i.UserID,
-			&i.OwnerID,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getWishlistByWishId = `-- name: GetWishlistByWishId :one
-SELECT id, created_at, updated_at, owner_id, title, description, is_private, share_uuid, split_request_privacy
-FROM wishlists
-WHERE wishlists.id = (SELECT wishlist_id FROM wishlist_items WHERE wishlist_items.id = $1)
-`
-
-func (q *Queries) GetWishlistByWishId(ctx context.Context, id int64) (Wishlist, error) {
-	row := q.db.QueryRow(ctx, getWishlistByWishId, id)
-	var i Wishlist
-	err := row.Scan(
-		&i.ID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.OwnerID,
-		&i.Title,
-		&i.Description,
-		&i.IsPrivate,
-		&i.ShareUuid,
-		&i.SplitRequestPrivacy,
-	)
-	return i, err
+func (q *Queries) GetWishlistAccessList(ctx context.Context, arg GetWishlistAccessListParams) ([]int64, error) {
+	row := q.db.QueryRow(ctx, getWishlistAccessList, arg.LinkAccess, arg.ListID, arg.OwnerID)
+	var user_ids []int64
+	err := row.Scan(&user_ids)
+	return user_ids, err
 }
 
 const getWishlistItems = `-- name: GetWishlistItems :many
 SELECT id, created_at, updated_at, owner_id, wishlist_id, title, description, price, links, reservable, reserved_by
 FROM wishlist_items
 WHERE wishlist_id = $1
-ORDER BY wishlist_items.id
+ORDER BY id
 `
 
 func (q *Queries) GetWishlistItems(ctx context.Context, wishlistID int64) ([]WishlistItem, error) {
@@ -1017,60 +939,130 @@ func (q *Queries) GetWishlistItems(ctx context.Context, wishlistID int64) ([]Wis
 	return items, nil
 }
 
-const insertWishlistAccessItem = `-- name: InsertWishlistAccessItem :execrows
-INSERT INTO wishlist_access_list (list_id, owner_id, user_id)
-VALUES ($1, $2, $3)
+const grantSharedWishlistAccess = `-- name: GrantSharedWishlistAccess :exec
+WITH eligible AS (
+    SELECT w.id, w.owner_id, w.is_private, f.user_id IS NOT NULL AS is_friend
+    FROM wishlists w
+    LEFT JOIN friends f ON f.user_id = w.owner_id AND f.friend_id = $1::bigint
+    WHERE w.id = $2
+      AND w.share_uuid = $3
+      AND w.owner_id <> $1
+), friend_grant AS (
+    INSERT INTO wishlist_access_list (list_id, owner_id, user_id)
+    SELECT id, owner_id, $1
+    FROM eligible
+    WHERE is_friend AND is_private
+    ON CONFLICT DO NOTHING
+)
+INSERT INTO wishlist_link_access (list_id, user_id)
+SELECT id, $1
+FROM eligible
+WHERE NOT is_friend
 ON CONFLICT DO NOTHING
 `
 
-type InsertWishlistAccessItemParams struct {
-	ListID  int64 `json:"list_id"`
-	OwnerID int64 `json:"owner_id"`
-	UserID  int64 `json:"user_id"`
+type GrantSharedWishlistAccessParams struct {
+	ActorID   int64       `json:"actor_id"`
+	ListID    int64       `json:"list_id"`
+	ShareUuid pgtype.UUID `json:"share_uuid"`
 }
 
-func (q *Queries) InsertWishlistAccessItem(ctx context.Context, arg InsertWishlistAccessItemParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertWishlistAccessItem, arg.ListID, arg.OwnerID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) GrantSharedWishlistAccess(ctx context.Context, arg GrantSharedWishlistAccessParams) error {
+	_, err := q.db.Exec(ctx, grantSharedWishlistAccess, arg.ActorID, arg.ListID, arg.ShareUuid)
+	return err
 }
 
-const reserveWishlistItem = `-- name: ReserveWishlistItem :execrows
-UPDATE wishlist_items
-SET updated_at  = NOW(),
-    reserved_by = $2
-WHERE wishlist_items.id = $1
-  AND wishlist_items.reserved_by IS NULL
+const hasFriendsRequest = `-- name: HasFriendsRequest :one
+SELECT EXISTS (SELECT 1
+               FROM friends_requests
+               WHERE user_id_from = $1
+                 AND user_id_to = $2)
+           AS present
+`
+
+type HasFriendsRequestParams struct {
+	ActorID int64 `json:"actor_id"`
+	OtherID int64 `json:"other_id"`
+}
+
+func (q *Queries) HasFriendsRequest(ctx context.Context, arg HasFriendsRequestParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasFriendsRequest, arg.ActorID, arg.OtherID)
+	var present bool
+	err := row.Scan(&present)
+	return present, err
+}
+
+const lockUsers = `-- name: LockUsers :exec
+SELECT id
+FROM users
+WHERE id = $1::bigint
+   OR id = $2::bigint
+ORDER BY id
+    FOR NO KEY UPDATE
+`
+
+type LockUsersParams struct {
+	ActorID int64 `json:"actor_id"`
+	OtherID int64 `json:"other_id"`
+}
+
+func (q *Queries) LockUsers(ctx context.Context, arg LockUsersParams) error {
+	_, err := q.db.Exec(ctx, lockUsers, arg.ActorID, arg.OtherID)
+	return err
+}
+
+const replaceWishlistFriendAccess = `-- name: ReplaceWishlistFriendAccess :exec
+WITH removed AS (
+    DELETE FROM wishlist_access_list a
+        WHERE a.list_id = $1
+            AND NOT (a.user_id = ANY ($3::bigint[])))
+INSERT
+INTO wishlist_access_list (list_id, owner_id, user_id)
+SELECT $1, f.user_id, f.friend_id
+FROM friends f
+WHERE f.user_id = $2
+  AND f.friend_id = ANY ($3::bigint[])
+ON CONFLICT DO NOTHING
+`
+
+type ReplaceWishlistFriendAccessParams struct {
+	ListID  int64   `json:"list_id"`
+	OwnerID int64   `json:"owner_id"`
+	UserIds []int64 `json:"user_ids"`
+}
+
+func (q *Queries) ReplaceWishlistFriendAccess(ctx context.Context, arg ReplaceWishlistFriendAccessParams) error {
+	_, err := q.db.Exec(ctx, replaceWishlistFriendAccess, arg.ListID, arg.OwnerID, arg.UserIds)
+	return err
+}
+
+const reserveWishlistItem = `-- name: ReserveWishlistItem :one
+WITH accessible AS MATERIALIZED (SELECT i.id
+                                 FROM wishlist_items i
+                                 WHERE i.id = $1
+                                   AND EXISTS (SELECT 1
+                                               FROM wishlist_guest_access a
+                                               WHERE a.list_id = i.wishlist_id
+                                                 AND a.user_id = $2::bigint)),
+     reserved AS (
+         UPDATE wishlist_items i
+             SET reserved_by = $2, updated_at = NOW()
+             WHERE i.id = (SELECT id FROM accessible) AND i.reservable AND i.reserved_by IS NULL
+             RETURNING i.id)
+SELECT EXISTS (SELECT 1 FROM reserved) AS changed
+FROM accessible
 `
 
 type ReserveWishlistItemParams struct {
-	ID         int64       `json:"id"`
-	ReservedBy pgtype.Int8 `json:"reserved_by"`
+	WishID  int64 `json:"wish_id"`
+	ActorID int64 `json:"actor_id"`
 }
 
-func (q *Queries) ReserveWishlistItem(ctx context.Context, arg ReserveWishlistItemParams) (int64, error) {
-	result, err := q.db.Exec(ctx, reserveWishlistItem, arg.ID, arg.ReservedBy)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const resetWishlistItemReservation = `-- name: ResetWishlistItemReservation :execrows
-UPDATE wishlist_items
-SET updated_at  = NOW(),
-    reserved_by = NULL
-WHERE id = $1
-`
-
-func (q *Queries) ResetWishlistItemReservation(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.Exec(ctx, resetWishlistItemReservation, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) ReserveWishlistItem(ctx context.Context, arg ReserveWishlistItemParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reserveWishlistItem, arg.WishID, arg.ActorID)
+	var changed bool
+	err := row.Scan(&changed)
+	return changed, err
 }
 
 const resetWishlistItemsReservationsForFriend = `-- name: ResetWishlistItemsReservationsForFriend :execrows
@@ -1095,28 +1087,46 @@ func (q *Queries) ResetWishlistItemsReservationsForFriend(ctx context.Context, a
 }
 
 const resetWishlistItemsSplitRequestsForFriend = `-- name: ResetWishlistItemsSplitRequestsForFriend :execrows
-DELETE FROM wishlist_items_split_requests
-WHERE list_id = $1 AND user_id = $2
+DELETE
+FROM wishlist_items_split_requests
+WHERE (owner_id = $1 AND user_id = $2)
+   OR (owner_id = $2 AND user_id = $1)
 `
 
 type ResetWishlistItemsSplitRequestsForFriendParams struct {
-	ListID int64 `json:"list_id"`
-	UserID int64 `json:"user_id"`
+	OwnerID int64 `json:"owner_id"`
+	UserID  int64 `json:"user_id"`
 }
 
 func (q *Queries) ResetWishlistItemsSplitRequestsForFriend(ctx context.Context, arg ResetWishlistItemsSplitRequestsForFriendParams) (int64, error) {
-	result, err := q.db.Exec(ctx, resetWishlistItemsSplitRequestsForFriend, arg.ListID, arg.UserID)
+	result, err := q.db.Exec(ctx, resetWishlistItemsSplitRequestsForFriend, arg.OwnerID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
+const revokeWishlistLinkAccess = `-- name: RevokeWishlistLinkAccess :exec
+DELETE FROM wishlist_link_access
+WHERE list_id = $1
+  AND NOT (user_id = ANY ($2::bigint[]))
+`
+
+type RevokeWishlistLinkAccessParams struct {
+	ListID      int64   `json:"list_id"`
+	KeepUserIds []int64 `json:"keep_user_ids"`
+}
+
+func (q *Queries) RevokeWishlistLinkAccess(ctx context.Context, arg RevokeWishlistLinkAccessParams) error {
+	_, err := q.db.Exec(ctx, revokeWishlistLinkAccess, arg.ListID, arg.KeepUserIds)
+	return err
+}
+
 const updateUser = `-- name: UpdateUser :one
 UPDATE users
-SET updated_at       = NOW(),
-    username         = $2,
-    photo_url        = $3
+SET updated_at = NOW(),
+    username   = $2,
+    photo_url  = $3
 WHERE id = $1
 RETURNING id, created_at, updated_at, username, displayed_name, photo_url, open_to_requests, language
 `
@@ -1174,10 +1184,10 @@ func (q *Queries) UpdateUserSettings(ctx context.Context, arg UpdateUserSettings
 
 const updateWishlist = `-- name: UpdateWishlist :one
 UPDATE wishlists
-SET updated_at  = NOW(),
-    title       = $1,
-    description = $2,
-    is_private  = $3,
+SET updated_at            = NOW(),
+    title                 = $1,
+    description           = $2,
+    is_private            = $3,
     split_request_privacy = $4
 WHERE id = $5
   AND owner_id = $6
@@ -1224,7 +1234,8 @@ SET updated_at  = NOW(),
     description = $2,
     price       = $3,
     links       = $4,
-    reservable  = $5
+    reservable  = $5,
+    reserved_by = CASE WHEN $5 THEN reserved_by ELSE NULL END
 WHERE id = $6
   AND owner_id = $7
 RETURNING id, created_at, updated_at, owner_id, wishlist_id, title, description, price, links, reservable, reserved_by

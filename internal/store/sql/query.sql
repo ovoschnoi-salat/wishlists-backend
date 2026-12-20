@@ -15,9 +15,9 @@ RETURNING *;
 
 -- name: UpdateUser :one
 UPDATE users
-SET updated_at       = NOW(),
-    username         = $2,
-    photo_url        = $3
+SET updated_at = NOW(),
+    username   = $2,
+    photo_url  = $3
 WHERE id = $1
 RETURNING *;
 
@@ -30,15 +30,23 @@ SET updated_at       = NOW(),
 WHERE id = $1;
 
 
--- name: GetSharedWishlist :one
-SELECT *
+-- name: GetSharedWishlistOwner :one
+SELECT owner_id
 FROM wishlists
 WHERE share_uuid = $1;
 
--- name: GetUserWishlist :one
+-- name: GetSharedWishlist :one
 SELECT *
 FROM wishlists
-WHERE id = $1;
+WHERE share_uuid = $1 FOR KEY SHARE;
+
+-- name: LockUsers :exec
+SELECT id
+FROM users
+WHERE id = sqlc.arg(actor_id)::bigint
+   OR id = sqlc.arg(other_id)::bigint
+ORDER BY id
+    FOR NO KEY UPDATE;
 
 -- name: GetUserWishlists :many
 SELECT *
@@ -53,10 +61,10 @@ RETURNING *;
 
 -- name: UpdateWishlist :one
 UPDATE wishlists
-SET updated_at  = NOW(),
-    title       = $1,
-    description = $2,
-    is_private  = $3,
+SET updated_at            = NOW(),
+    title                 = $1,
+    description           = $2,
+    is_private            = $3,
     split_request_privacy = $4
 WHERE id = $5
   AND owner_id = $6
@@ -65,11 +73,15 @@ RETURNING *;
 -- name: DeleteWishlist :execrows
 DELETE
 FROM wishlists
-WHERE id = $1;
+WHERE id = $1
+  AND owner_id = $2;
 
 -- name: CreateFriendsRequest :execrows
 INSERT INTO friends_requests (user_id_from, user_id_to)
-VALUES ($1, $2)
+SELECT sqlc.arg(actor_id)::bigint, users.id
+FROM users
+WHERE users.id = sqlc.arg(other_id)::bigint
+  AND users.open_to_requests
 ON CONFLICT DO NOTHING;
 
 -- name: GetIncomingFriendsRequests :many
@@ -87,28 +99,10 @@ SELECT COUNT(*)
 FROM friends_requests
 WHERE user_id_to = $1;
 
--- name: CreateFriendsRelationship :execrows
-INSERT INTO friends (user_id, friend_id)
-VALUES ($1, $2),
-       ($2, $1);
-
 -- name: GetFriends :many
 SELECT *
 FROM users
 WHERE id IN (SELECT friend_id FROM friends WHERE user_id = $1);
-
--- name: AcceptFriendsRequest :execrows
-WITH deleted_request AS (
-    DELETE FROM friends_requests
-        WHERE user_id_to = $1 AND user_id_from = $2 OR user_id_to = $2 AND user_id_from = $1
-        RETURNING user_id_to, user_id_from)
-INSERT
-INTO friends (user_id, friend_id)
-SELECT user_id_from, user_id_to
-FROM deleted_request
-UNION
-SELECT user_id_to, user_id_from
-FROM deleted_request;
 
 -- name: DenyFriendsRequest :execrows
 DELETE
@@ -123,12 +117,18 @@ FROM friends
 WHERE user_id = $1
   AND friend_id = $2;
 
--- name: AddToFriends :execrows
-INSERT
-INTO friends (user_id, friend_id)
+-- name: AddToFriends :exec
+INSERT INTO friends (user_id, friend_id)
 VALUES ($1, $2),
        ($2, $1)
 ON CONFLICT DO NOTHING;
+
+-- name: HasFriendsRequest :one
+SELECT EXISTS (SELECT 1
+               FROM friends_requests
+               WHERE user_id_from = sqlc.arg(actor_id)
+                 AND user_id_to = sqlc.arg(other_id))
+           AS present;
 
 -- name: DeleteFriendship :execrows
 DELETE
@@ -141,31 +141,57 @@ WHERE user_id = $1 AND friend_id = $2
 SELECT *
 FROM wishlist_items
 WHERE wishlist_id = $1
-ORDER BY wishlist_items.id;
+ORDER BY id;
 
--- name: GetFriendWishlistItems :many
-SELECT *
-FROM wishlist_items
-WHERE wishlist_id = $1
-  AND EXISTS(SELECT *
-             FROM wishlists
-             WHERE wishlists.id = $1
-               AND EXISTS(SELECT * FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-               AND (wishlists.is_private = FALSE OR
-                    EXISTS(SELECT *
-                           FROM wishlist_access_list
-                           WHERE wishlist_access_list.list_id = $1
-                             AND wishlist_access_list.user_id = $2)))
-ORDER BY wishlist_items.id;
+-- name: CheckWishlistOwnership :one
+SELECT id
+FROM wishlists
+WHERE id = sqlc.arg(list_id)
+  AND owner_id = sqlc.arg(actor_id);
+
+-- name: CheckGuestWishlistAccess :one
+SELECT w.id
+FROM wishlists w
+WHERE w.id = sqlc.arg(list_id)
+  AND EXISTS (
+      SELECT 1 FROM wishlist_guest_access a
+      WHERE a.list_id = w.id AND a.user_id = sqlc.arg(actor_id)::bigint
+  );
 
 -- name: GetWish :one
 SELECT *
 FROM wishlist_items
-WHERE id = $1;
+WHERE id = $1
+  AND owner_id = $2;
+
+-- name: GetGuestWish :one
+SELECT i.*
+FROM wishlist_items i
+WHERE i.id = sqlc.arg(wish_id)
+  AND EXISTS (SELECT 1
+              FROM wishlist_guest_access a
+              WHERE a.list_id = i.wishlist_id
+                AND a.user_id = sqlc.arg(actor_id)::bigint);
+
+-- name: GetWishOwner :one
+SELECT w.owner_id
+FROM wishlists w
+         JOIN wishlist_items i ON i.wishlist_id = w.id
+WHERE i.id = $1;
 
 -- name: CreateWish :one
 INSERT INTO wishlist_items (wishlist_id, owner_id, title, description, price, links, reservable)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+SELECT w.id,
+       w.owner_id,
+       sqlc.arg(title),
+       sqlc.arg(description),
+       sqlc.arg(price),
+       sqlc.arg(links),
+       sqlc.arg(reservable)
+FROM wishlists w
+WHERE w.id = sqlc.arg(wishlist_id)
+  AND w.owner_id = sqlc.arg(owner_id)
+    FOR KEY SHARE
 RETURNING *;
 
 -- name: UpdateWishlistItem :one
@@ -175,16 +201,11 @@ SET updated_at  = NOW(),
     description = $2,
     price       = $3,
     links       = $4,
-    reservable  = $5
-WHERE id = $6
-  AND owner_id = $7
+    reservable  = sqlc.arg(reservable),
+    reserved_by = CASE WHEN sqlc.arg(reservable) THEN reserved_by ELSE NULL END
+WHERE id = sqlc.arg(id)
+  AND owner_id = sqlc.arg(owner_id)
 RETURNING *;
-
--- name: ResetWishlistItemReservation :execrows
-UPDATE wishlist_items
-SET updated_at  = NOW(),
-    reserved_by = NULL
-WHERE id = $1;
 
 -- name: ResetWishlistItemsReservationsForFriend :execrows
 UPDATE wishlist_items
@@ -194,127 +215,169 @@ WHERE owner_id = $1 AND reserved_by = $2
    OR reserved_by = $1 AND owner_id = $2;
 
 -- name: ResetWishlistItemsSplitRequestsForFriend :execrows
-DELETE FROM wishlist_items_split_requests
-WHERE list_id = $1 AND user_id = $2;
+DELETE
+FROM wishlist_items_split_requests
+WHERE (owner_id = $1 AND user_id = $2)
+   OR (owner_id = $2 AND user_id = $1);
 
--- name: CheckUserHasAccessToWish :one
-SELECT COUNT(*) wishlist_items
-FROM wishlist_items
-WHERE wishlist_items.id = $1
-  AND EXISTS(SELECT *
-             FROM wishlists
-             WHERE wishlists.id = wishlist_items.wishlist_id
-               AND EXISTS(SELECT * FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-               AND (wishlists.is_private = FALSE OR
-                    EXISTS(SELECT *
-                           FROM wishlist_access_list
-                           WHERE wishlist_access_list.list_id = wishlists.id
-                             AND wishlist_access_list.user_id = $2)));
-
--- name: CheckUserOwnsWish :one
-SELECT COUNT(*) wishlist_items
-FROM wishlist_items
-WHERE id = $1
-  AND owner_id  = $2;
-
--- name: CheckUserOwnsWishlist :one
-SELECT COUNT(*) wishlists
-FROM wishlists
-WHERE id = $1
-  AND owner_id  = $2;
-
--- name: ReserveWishlistItem :execrows
-UPDATE wishlist_items
-SET updated_at  = NOW(),
-    reserved_by = $2
-WHERE wishlist_items.id = $1
-  AND wishlist_items.reserved_by IS NULL;
+-- name: ReserveWishlistItem :one
+WITH accessible AS MATERIALIZED (SELECT i.id
+                                 FROM wishlist_items i
+                                 WHERE i.id = sqlc.arg(wish_id)
+                                   AND EXISTS (SELECT 1
+                                               FROM wishlist_guest_access a
+                                               WHERE a.list_id = i.wishlist_id
+                                                 AND a.user_id = sqlc.arg(actor_id)::bigint)),
+     reserved AS (
+         UPDATE wishlist_items i
+             SET reserved_by = sqlc.arg(actor_id), updated_at = NOW()
+             WHERE i.id = (SELECT id FROM accessible) AND i.reservable AND i.reserved_by IS NULL
+             RETURNING i.id)
+SELECT EXISTS (SELECT 1 FROM reserved) AS changed
+FROM accessible;
 
 -- name: CancelWishlistItemReservation :execrows
 UPDATE wishlist_items
 SET updated_at  = NOW(),
     reserved_by = NULL
-WHERE wishlist_items.id = $1
-  AND wishlist_items.reserved_by = $2
-  AND EXISTS(SELECT *
-             FROM wishlists
-             WHERE wishlists.id = wishlist_items.wishlist_id
-               AND EXISTS(SELECT * FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-               AND (wishlists.is_private = FALSE OR
-                    EXISTS(SELECT *
-                           FROM wishlist_access_list
-                           WHERE wishlist_access_list.list_id = wishlists.id
-                             AND wishlist_access_list.user_id = $2)));
+WHERE id = $1
+  AND reserved_by = $2;
 
 -- name: DeleteWish :execrows
 DELETE
 FROM wishlist_items
-WHERE id = $1;
-
--- name: GetFriendWishlists :many
-SELECT *
-FROM wishlists
-WHERE wishlists.owner_id = $1
-  AND (is_private = FALSE OR
-       id IN (SELECT list_id
-              FROM wishlist_access_list
-              WHERE wishlist_access_list.owner_id = $1
-                AND wishlist_access_list.user_id = $2))
-  AND EXISTS(SELECT * FROM friends WHERE friends.user_id = $1 AND friends.friend_id = $2)
-ORDER BY wishlists.id;
-
--- name: GetWishlistByWishId :one
-SELECT *
-FROM wishlists
-WHERE wishlists.id = (SELECT wishlist_id FROM wishlist_items WHERE wishlist_items.id = $1);
-
--- name: CheckIfUserHasAccessToWishlist :one
-SELECT COUNT(*)
-FROM wishlists
-WHERE wishlists.id = $1
-  AND EXISTS(SELECT * FROM friends WHERE friends.user_id = wishlists.owner_id AND friends.friend_id = $2)
-  AND (wishlists.is_private = FALSE OR
-       EXISTS(SELECT *
-              FROM wishlist_access_list
-              WHERE wishlist_access_list.list_id = $1
-                AND wishlist_access_list.user_id = $2));
-
--- name: GetWishlistAccessList :many
-SELECT *
-FROM wishlist_access_list
-WHERE list_id = $1
+WHERE id = $1
   AND owner_id = $2;
 
--- name: InsertWishlistAccessItem :execrows
-INSERT INTO wishlist_access_list (list_id, owner_id, user_id)
-VALUES ($1, $2, $3)
+-- name: CheckFriendWishlistCollectionAccess :one
+SELECT user_id
+FROM friends
+WHERE user_id = sqlc.arg(owner_id)
+  AND friend_id = sqlc.arg(actor_id);
+
+-- name: GetFriendWishlists :many
+SELECT w.*
+FROM wishlists w
+WHERE w.owner_id = sqlc.arg(owner_id)
+  AND EXISTS (
+      SELECT 1 FROM wishlist_guest_access a
+      WHERE a.list_id = w.id AND a.user_id = sqlc.arg(actor_id)::bigint
+  )
+ORDER BY w.id;
+
+-- name: GetWishlistAccessList :one
+SELECT CASE WHEN sqlc.arg(link_access)::boolean THEN
+           ARRAY(SELECT a.user_id FROM wishlist_link_access a WHERE a.list_id = w.id ORDER BY a.user_id)
+       ELSE
+           ARRAY(SELECT a.user_id FROM wishlist_access_list a WHERE a.list_id = w.id ORDER BY a.user_id)
+       END::bigint[] AS user_ids
+FROM wishlists w
+WHERE w.id = sqlc.arg(list_id)
+  AND w.owner_id = sqlc.arg(owner_id);
+
+-- name: GrantSharedWishlistAccess :exec
+WITH eligible AS (
+    SELECT w.id, w.owner_id, w.is_private, f.user_id IS NOT NULL AS is_friend
+    FROM wishlists w
+    LEFT JOIN friends f ON f.user_id = w.owner_id AND f.friend_id = sqlc.arg(actor_id)::bigint
+    WHERE w.id = sqlc.arg(list_id)
+      AND w.share_uuid = sqlc.arg(share_uuid)
+      AND w.owner_id <> sqlc.arg(actor_id)
+), friend_grant AS (
+    INSERT INTO wishlist_access_list (list_id, owner_id, user_id)
+    SELECT id, owner_id, sqlc.arg(actor_id)
+    FROM eligible
+    WHERE is_friend AND is_private
+    ON CONFLICT DO NOTHING
+)
+INSERT INTO wishlist_link_access (list_id, user_id)
+SELECT id, sqlc.arg(actor_id)
+FROM eligible
+WHERE NOT is_friend
 ON CONFLICT DO NOTHING;
 
--- name: DeleteWishlistAccessItem :execrows
-DELETE
-FROM wishlist_access_list
-WHERE list_id = $1
-  AND user_id = $2;
+-- name: DeleteUserFromAccessLists :exec
+WITH removed_friend_access AS (
+    DELETE FROM wishlist_access_list
+    WHERE (owner_id = sqlc.arg(actor_id) AND user_id = sqlc.arg(other_id))
+       OR (owner_id = sqlc.arg(other_id) AND user_id = sqlc.arg(actor_id))
+)
+DELETE FROM wishlist_link_access a
+USING wishlists w
+WHERE a.list_id = w.id
+  AND ((w.owner_id = sqlc.arg(actor_id) AND a.user_id = sqlc.arg(other_id))
+    OR (w.owner_id = sqlc.arg(other_id) AND a.user_id = sqlc.arg(actor_id)));
 
--- name: DeleteUserFromAccessLists :execrows
-DELETE
-FROM wishlist_access_list
-WHERE owner_id = $1
-  AND user_id = $2 OR owner_id = $2 AND user_id = $1;
+-- name: ConvertLinkAccessForFriends :exec
+WITH removed AS (
+    DELETE FROM wishlist_link_access a
+    USING wishlists w
+    WHERE a.list_id = w.id
+      AND ((w.owner_id = sqlc.arg(actor_id) AND a.user_id = sqlc.arg(other_id))
+        OR (w.owner_id = sqlc.arg(other_id) AND a.user_id = sqlc.arg(actor_id)))
+    RETURNING a.list_id, a.user_id
+)
+INSERT INTO wishlist_access_list (list_id, owner_id, user_id)
+SELECT r.list_id, w.owner_id, r.user_id
+FROM removed r
+JOIN wishlists w ON w.id = r.list_id
+WHERE w.is_private
+ON CONFLICT DO NOTHING;
 
--- name: DeleteWishlistAccessItems :exec
-DELETE
-FROM wishlist_access_list
-WHERE list_id = $1;
+-- name: ReplaceWishlistFriendAccess :exec
+WITH removed AS (
+    DELETE FROM wishlist_access_list a
+        WHERE a.list_id = sqlc.arg(list_id)
+            AND NOT (a.user_id = ANY (sqlc.arg(user_ids)::bigint[])))
+INSERT
+INTO wishlist_access_list (list_id, owner_id, user_id)
+SELECT sqlc.arg(list_id), f.user_id, f.friend_id
+FROM friends f
+WHERE f.user_id = sqlc.arg(owner_id)
+  AND f.friend_id = ANY (sqlc.arg(user_ids)::bigint[])
+ON CONFLICT DO NOTHING;
+
+-- name: RevokeWishlistLinkAccess :exec
+DELETE FROM wishlist_link_access
+WHERE list_id = sqlc.arg(list_id)
+  AND NOT (user_id = ANY (sqlc.arg(keep_user_ids)::bigint[]));
+
+-- name: CheckWishSplitRequestsAccess :one
+SELECT i.id
+FROM wishlist_items i
+JOIN wishlists w ON w.id = i.wishlist_id
+WHERE i.id = sqlc.arg(wish_id)
+  AND ((w.owner_id = sqlc.arg(actor_id)::bigint AND w.split_request_privacy = 'visible_to_owner')
+    OR EXISTS (SELECT 1 FROM wishlist_guest_access a WHERE a.list_id = w.id AND a.user_id = sqlc.arg(actor_id)));
 
 -- name: GetWishSplitRequests :many
-SELECT *
-FROM users
-WHERE id IN (SELECT user_id FROM wishlist_items_split_requests WHERE wish_id = $1);
+SELECT u.*
+FROM wishlist_items_split_requests r
+JOIN users u ON u.id = r.user_id
+WHERE r.wish_id = $1
+ORDER BY u.id;
 
--- name: CreateWishSplitRequest :execrows
-INSERT INTO wishlist_items_split_requests (list_id, owner_id, wish_id, user_id)
-VALUES ($1, $2, $3, $4);
+-- name: CreateWishSplitRequest :one
+WITH accessible AS MATERIALIZED (SELECT i.id, w.id AS list_id, w.owner_id
+                                 FROM wishlist_items i
+                                          JOIN wishlists w ON w.id = i.wishlist_id
+                                 WHERE i.id = sqlc.arg(wish_id)
+                                   AND (w.owner_id = sqlc.arg(actor_id)::bigint
+                                     OR EXISTS (SELECT 1
+                                                FROM wishlist_guest_access a
+                                                WHERE a.list_id = w.id
+                                                  AND a.user_id = sqlc.arg(actor_id)))
+                                     FOR KEY SHARE OF i, w),
+     created AS (
+         INSERT INTO wishlist_items_split_requests (list_id, owner_id, wish_id, user_id)
+             SELECT list_id, owner_id, id, sqlc.arg(actor_id) FROM accessible
+             ON CONFLICT DO NOTHING
+             RETURNING wish_id)
+SELECT EXISTS (SELECT 1 FROM created) AS changed
+FROM accessible;
 
 -- name: DeleteWishSplitRequest :execrows
-DELETE FROM wishlist_items_split_requests WHERE wish_id = $1 AND user_id = $2;
+DELETE
+FROM wishlist_items_split_requests
+WHERE wish_id = $1
+  AND user_id = $2;
