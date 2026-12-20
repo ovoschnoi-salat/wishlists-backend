@@ -11,4 +11,4 @@ services:
       TLS_CERT_FILE: "${TLS_CERT_FILE}"
       TLS_KEY_FILE: "${TLS_KEY_FILE}"
     volumes:
-      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - "${PROD_CERTS_FOLDER}:${PROD_CERTS_FOLDER}:ro"
