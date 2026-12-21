@@ -1168,23 +1168,73 @@ const docTemplate = `{
                         "name": "wishlist_id",
                         "in": "query",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Access source (friend or link, defaults to friend)",
-                        "name": "source",
-                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "number"
-                            }
+                            "$ref": "#/definitions/service.WishlistAccessList"
                         }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/subcodeErrors.Response"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/user/wishlist/access/link": {
+            "delete": {
+                "description": "Opening the current share link can grant access again.",
+                "tags": [
+                    "User"
+                ],
+                "summary": "revokes one user's link access to a wishlist owned by the caller",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Wishlist ID",
+                        "name": "wishlist_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID of the user whose link access is revoked",
+                        "name": "user_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -1808,6 +1858,23 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "service.WishlistAccessList": {
+            "type": "object",
+            "properties": {
+                "users_with_access": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.Friend"
+                    }
+                },
+                "users_with_link_access": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.Friend"
+                    }
                 }
             }
         },

@@ -31,6 +31,7 @@ func (s *Service) RegisterHandlers(g *gin.RouterGroup) {
 
 	g.GET("/user/wishlist/items", s.GetUserWishlistItems)
 	g.GET("/user/wishlist/access", s.GetUserWishlistAccessList)
+	g.DELETE("/user/wishlist/access/link", s.DeleteUserWishlistLinkAccess)
 	g.POST("/user/wishlist/item", s.CreateUserWishlistItem)
 	g.PATCH("/user/wishlist/item", s.UpdateUserWishlistItem)
 	g.DELETE("/user/wish", s.DeleteUserWish)
