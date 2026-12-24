@@ -218,8 +218,20 @@ func TestWishlistAccess(t *testing.T) {
 	expectResponseCode(t, f.check(t, 3, "POST", split+"1", "", 409), codes.ConflictErrCode)
 	f.check(t, 3, "GET", showSplit+"1", "", 200)
 
-	if got := f.check(t, 1, "GET", accessList+"1&source=link", "", 200).Body.String(); got != "[3]" {
-		t.Fatalf("link grants: %s", got)
+	for _, tt := range []struct {
+		wishlistID string
+		want       string
+	}{
+		{"1", `{"users_with_access":[{"id":2,"username":"user2","name":"Test","photo_url":""}],"users_with_link_access":[{"id":3,"username":"user3","name":"Test","photo_url":""}]}`},
+		{"2", `{"users_with_access":[],"users_with_link_access":[{"id":3,"username":"user3","name":"Test","photo_url":""}]}`},
+		{"5", `{"users_with_access":[],"users_with_link_access":[]}`},
+	} {
+		if got := f.check(t, 1, "GET", accessList+tt.wishlistID, "", 200).Body.String(); got != tt.want {
+			t.Errorf("wishlist %s access list = %s, want %s", tt.wishlistID, got, tt.want)
+		}
+	}
+	for _, id := range []string{"1", "999"} {
+		expectResponseCode(t, f.check(t, 3, "GET", accessList+id, "", 404), codes.NotFoundErrCode)
 	}
 	f.check(t, 1, "PATCH", wishlist+"1", wishlistEdit(true, `,"users_with_link_access":[]`), 200)
 	f.check(t, 2, "GET", guestItems+"1", "", 200)
@@ -248,6 +260,36 @@ func TestWishlistAccess(t *testing.T) {
 	if got := f.check(t, 3, "GET", guestItems+"5", "", 200).Body.String(); got != "[]" {
 		t.Fatalf("expected no guest items, got %s", got)
 	}
+}
+
+func TestDeleteUserWishlistLinkAccess(t *testing.T) {
+	f := newAccessFixture(t)
+	const revoke = "/api/user/wishlist/access/link?wishlist_id="
+	f.shared(t, 3, 1)
+	f.shared(t, 3, 2)
+	f.shared(t, 4, 1)
+
+	for _, query := range []string{"invalid&user_id=3", "1", "1&user_id=invalid"} {
+		expectResponseCode(t, f.check(t, 1, "DELETE", revoke+query, "", 400), codes.InvalidRequestParametersErrCode)
+	}
+	expectResponseCode(t, f.check(t, 3, "DELETE", revoke+"1&user_id=3", "", 404), codes.NotFoundErrCode)
+	expectResponseCode(t, f.check(t, 1, "DELETE", revoke+"999&user_id=3", "", 404), codes.NotFoundErrCode)
+	f.check(t, 3, "GET", guestItems+"1", "", 200)
+
+	f.check(t, 1, "DELETE", revoke+"1&user_id=3", "", 204)
+	expectResponseCode(t, f.check(t, 1, "DELETE", revoke+"1&user_id=3", "", 404), codes.NotFoundErrCode)
+	f.check(t, 3, "GET", guestItems+"1", "", 404)
+	f.check(t, 3, "GET", guestItems+"2", "", 200)
+	f.check(t, 4, "GET", guestItems+"1", "", 200)
+	f.shared(t, 3, 1)
+	f.check(t, 3, "GET", guestItems+"1", "", 200)
+
+	f.exec(t, "INSERT INTO wishlist_link_access (list_id, user_id) VALUES (1, 2)")
+	f.check(t, 1, "DELETE", revoke+"1&user_id=2", "", 204)
+	f.check(t, 2, "GET", guestItems+"1", "", 200)
+
+	f.check(t, 1, "DELETE", revoke+"2&user_id=3", "", 204)
+	f.check(t, 3, "GET", guestItems+"2", "", 404)
 }
 
 func TestWishlistItemsReadSharesAccessSnapshot(t *testing.T) {
@@ -286,6 +328,9 @@ func TestFriendTransitions(t *testing.T) {
 	f.count(t, "SELECT count(*) FROM friends WHERE (user_id, friend_id) IN ((1, 3), (3, 1))", 2)
 	f.count(t, "SELECT count(*) FROM wishlist_link_access", 0)
 	f.count(t, "SELECT count(*) FROM wishlist_access_list WHERE (list_id, user_id) IN ((1, 3), (4, 1))", 2)
+	if got := f.check(t, 1, "GET", accessList+"1", "", 200).Body.String(); got != `{"users_with_access":[{"id":2,"username":"user2","name":"Test","photo_url":""},{"id":3,"username":"user3","name":"Test","photo_url":""}],"users_with_link_access":[]}` {
+		t.Fatalf("wishlist access list after accepting friendship: %s", got)
+	}
 	f.count(t, "SELECT count(*) FROM wishlist_access_list WHERE list_id = 2", 0)
 	f.check(t, 4, "POST", sendFriend+"5", "", 204)
 	f.check(t, 5, "POST", accept+"4", "", 204)

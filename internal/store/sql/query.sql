@@ -265,15 +265,19 @@ WHERE w.owner_id = sqlc.arg(owner_id)
   )
 ORDER BY w.id;
 
--- name: GetWishlistAccessList :one
-SELECT CASE WHEN sqlc.arg(link_access)::boolean THEN
-           ARRAY(SELECT a.user_id FROM wishlist_link_access a WHERE a.list_id = w.id ORDER BY a.user_id)
-       ELSE
-           ARRAY(SELECT a.user_id FROM wishlist_access_list a WHERE a.list_id = w.id ORDER BY a.user_id)
-       END::bigint[] AS user_ids
-FROM wishlists w
-WHERE w.id = sqlc.arg(list_id)
-  AND w.owner_id = sqlc.arg(owner_id);
+-- name: GetWishlistAccessList :many
+SELECT sqlc.embed(u), a.is_link_access
+FROM (
+    SELECT f.user_id, false AS is_link_access
+    FROM wishlist_access_list f
+    WHERE f.list_id = sqlc.arg(list_id)
+    UNION ALL
+    SELECT l.user_id, true AS is_link_access
+    FROM wishlist_link_access l
+    WHERE l.list_id = sqlc.arg(list_id)
+) a
+JOIN users u ON u.id = a.user_id
+ORDER BY u.id;
 
 -- name: GrantSharedWishlistAccess :exec
 WITH eligible AS (
@@ -341,6 +345,14 @@ ON CONFLICT DO NOTHING;
 DELETE FROM wishlist_link_access
 WHERE list_id = sqlc.arg(list_id)
   AND NOT (user_id = ANY (sqlc.arg(keep_user_ids)::bigint[]));
+
+-- name: DeleteWishlistLinkAccess :execrows
+DELETE FROM wishlist_link_access a
+USING wishlists w
+WHERE a.list_id = w.id
+  AND w.id = sqlc.arg(list_id)
+  AND w.owner_id = sqlc.arg(owner_id)
+  AND a.user_id = sqlc.arg(user_id);
 
 -- name: CheckWishSplitRequestsAccess :one
 SELECT i.id

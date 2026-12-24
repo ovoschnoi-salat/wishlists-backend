@@ -12,19 +12,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type WishlistAccessList struct {
+	UsersWithAccess     []Friend `json:"users_with_access"`
+	UsersWithLinkAccess []Friend `json:"users_with_link_access"`
+}
+
 // GetUserWishlistAccessList godoc
 // @Summary returns wishlist access list
 // @Tags User
 // @Router /api/user/wishlist/access [get]
 // @Security ApiKeyAuth
 // @Param wishlist_id query int true "Wishlist ID"
-// @Param source query string false "Access source (friend or link, defaults to friend)"
 // @Produce json
 // @Failure 400 {object} subcodeErrors.Response
 // @Failure 401 {object} subcodeErrors.Response
 // @Failure 404 {object} subcodeErrors.Response
 // @Failure 500 {object} subcodeErrors.Response
-// @Success 200 {array} number
+// @Success 200 {object} WishlistAccessList
 func (s *Service) GetUserWishlistAccessList(c *gin.Context) {
 	authData, authorized := middlewares.GetInitDataFromContext(c)
 	if !authorized {
@@ -39,20 +43,24 @@ func (s *Service) GetUserWishlistAccessList(c *gin.Context) {
 		return
 	}
 
-	source := c.DefaultQuery("source", "friend")
-	if source != "friend" && source != "link" {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.InvalidRequestParametersErrCode, nil)
-		return
-	}
-	ids, err := s.db.GetWishlistAccessList(c, store.GetWishlistAccessListParams{
-		ListID: wishlistID, OwnerID: authData.User.ID, LinkAccess: source == "link",
-	})
+	rows, err := readAuthorizedList(c, s.db, func(q *store.Queries) (int64, error) {
+		return q.CheckWishlistOwnership(c, store.CheckWishlistOwnershipParams{ListID: wishlistID, ActorID: authData.User.ID})
+	}, (*store.Queries).GetWishlistAccessList)
 	if err != nil {
 		sendAccessError(c, fmt.Errorf("getting wishlist access: %w", err), codes.NotFoundErrCode)
 		return
 	}
-	if ids == nil {
-		ids = []int64{}
+	access := WishlistAccessList{
+		UsersWithAccess:     []Friend{},
+		UsersWithLinkAccess: []Friend{},
 	}
-	c.JSON(http.StatusOK, ids)
+	for _, row := range rows {
+		profile := mapStoreUserToFriend(row.User)
+		if row.IsLinkAccess {
+			access.UsersWithLinkAccess = append(access.UsersWithLinkAccess, profile)
+		} else {
+			access.UsersWithAccess = append(access.UsersWithAccess, profile)
+		}
+	}
+	c.JSON(http.StatusOK, access)
 }
