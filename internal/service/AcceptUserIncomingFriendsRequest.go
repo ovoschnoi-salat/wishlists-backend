@@ -2,6 +2,7 @@ package service
 
 import (
 	"backend/internal/middlewares"
+	"backend/internal/notifications"
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
@@ -25,7 +26,7 @@ import (
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 204
 func (s *Service) AcceptUserIncomingFriendsRequest(c *gin.Context) {
-	authData, authorized := middlewares.GetInitDataFromContext(c)
+	actor, authorized := middlewares.GetUserDataFromContext(c)
 	if !authorized {
 		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, noInitDataErr)
 		return
@@ -38,17 +39,33 @@ func (s *Service) AcceptUserIncomingFriendsRequest(c *gin.Context) {
 		return
 	}
 
-	err = s.withLockedUsers(c, authData.User.ID, friendID, func(q *store.Queries) error {
-		accepted, err := acceptIncomingRequest(c, q, authData.User.ID, friendID)
-		if err == nil && !accepted {
+	var event notifications.FriendRequestEvent
+	err = s.withLockedUsers(c, actor.ID, friendID, func(q *store.Queries) error {
+		var alreadyFriends bool
+		if s.friendNotifier != nil {
+			count, err := q.CheckIfFriends(c, store.CheckIfFriendsParams{UserID: actor.ID, FriendID: friendID})
+			if err != nil {
+				return err
+			}
+			alreadyFriends = count > 0
+		}
+		accepted, err := acceptIncomingRequest(c, q, actor.ID, friendID)
+		if err != nil {
+			return err
+		}
+		if !accepted {
 			return pgx.ErrNoRows
 		}
-		return err
+		if !alreadyFriends {
+			event = notifications.FriendRequestAccepted
+		}
+		return nil
 	})
 	if err != nil {
 		sendAccessError(c, fmt.Errorf("accepting friend request: %w", err), codes.FriendNotFoundErrCode)
 		return
 	}
 
+	s.notifyFriendRequest(c.Request.Context(), event, actor, friendID)
 	c.Status(http.StatusNoContent)
 }

@@ -4,6 +4,7 @@ import (
 	"backend/internal/config"
 	"backend/internal/middlewares"
 	"backend/internal/middlewares/uuid"
+	"backend/internal/notifications"
 	"backend/internal/service"
 	"backend/internal/store"
 	"backend/pkg/graceful"
@@ -61,7 +62,11 @@ func main() {
 
 	storeObj := store.New(pool)
 
-	serviceObj := service.NewService(storeObj)
+	var friendNotifier *notifications.FriendRequestNotifier
+	if cfg.Bot.FriendRequestNotifications {
+		friendNotifier = notifications.NewFriendRequestNotifier(cfg.Bot.Token, notifications.TelegramBotAPIURL)
+	}
+	serviceObj := service.NewService(storeObj, friendNotifier)
 
 	prometheus := middlewares.NewPrometheus()
 

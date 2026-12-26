@@ -19,8 +19,9 @@ type DatabaseConfig struct {
 }
 
 type Bot struct {
-	Token     string `env:"BOT_TOKEN"`
-	WebAppURL string `env:"TELEGRAM_WEBAPP_URL"`
+	Token                      string `env:"BOT_TOKEN"`
+	WebAppURL                  string `env:"TELEGRAM_WEBAPP_URL"`
+	FriendRequestNotifications bool   `env:"TELEGRAM_FRIEND_REQUEST_NOTIFICATIONS" envDefault:"false"`
 }
 
 type Config struct {

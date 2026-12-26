@@ -8,3 +8,5 @@ s- switch back to 30 min expIn in tg auth
 - add minio
 - add upload image functionality
 - move some packages to go-libs
+
+- add postgresql queue for message sending tasks

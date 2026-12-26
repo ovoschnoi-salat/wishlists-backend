@@ -80,6 +80,7 @@ services:
       LISTEN_ADDR: ":8000"
       STAGE: "${STAGE}"
       BOT_TOKEN: "${BOT_TOKEN}"
+      TELEGRAM_FRIEND_REQUEST_NOTIFICATIONS: "${TELEGRAM_FRIEND_REQUEST_NOTIFICATIONS:-false}"
     depends_on:
       db:
         condition: service_started

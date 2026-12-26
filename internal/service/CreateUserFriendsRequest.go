@@ -2,6 +2,7 @@ package service
 
 import (
 	"backend/internal/middlewares"
+	"backend/internal/notifications"
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
@@ -28,7 +29,7 @@ import (
 // @Failure 500 {object} subcodeErrors.Response
 // @Success 204
 func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
-	authData, authorized := middlewares.GetInitDataFromContext(c)
+	actor, authorized := middlewares.GetUserDataFromContext(c)
 	if !authorized {
 		subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, noInitDataErr)
 		return
@@ -48,7 +49,7 @@ func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
 			return
 		}
 	} else {
-		if authData.User.Username == friendUsernameStr {
+		if actor.Username == friendUsernameStr {
 			subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.CantSendRequestToYourselfErrCode, nil)
 			return
 		}
@@ -67,36 +68,46 @@ func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
 		}
 	}
 
-	if friend.ID == authData.User.ID {
+	if friend.ID == actor.ID {
 		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.CantSendRequestToYourselfErrCode, nil)
 		return
 	}
 
-	err = s.withLockedUsers(c, authData.User.ID, friend.ID, func(q *store.Queries) error {
-		pair := store.CheckIfFriendsParams{UserID: authData.User.ID, FriendID: friend.ID}
+	var event notifications.FriendRequestEvent
+	err = s.withLockedUsers(c, actor.ID, friend.ID, func(q *store.Queries) error {
+		pair := store.CheckIfFriendsParams{UserID: actor.ID, FriendID: friend.ID}
 		count, err := q.CheckIfFriends(c, pair)
 		if err != nil || count > 0 {
 			return err
 		}
-		accepted, err := acceptIncomingRequest(c, q, authData.User.ID, friend.ID)
-		if err != nil || accepted {
+		accepted, err := acceptIncomingRequest(c, q, actor.ID, friend.ID)
+		if err != nil {
 			return err
 		}
-		outgoing := store.HasFriendsRequestParams{ActorID: authData.User.ID, OtherID: friend.ID}
+		if accepted {
+			event = notifications.FriendRequestAccepted
+			return nil
+		}
+		outgoing := store.HasFriendsRequestParams{ActorID: actor.ID, OtherID: friend.ID}
 		exists, err := q.HasFriendsRequest(c, outgoing)
 		if err != nil || exists {
 			return err
 		}
 		count, err = q.CreateFriendsRequest(c, store.CreateFriendsRequestParams(outgoing))
-		if err == nil && count == 0 {
+		if err != nil {
+			return err
+		}
+		if count == 0 {
 			return pgx.ErrNoRows
 		}
-		return err
+		event = notifications.FriendRequestCreated
+		return nil
 	})
 	if err != nil {
 		sendAccessError(c, fmt.Errorf("sending friend request: %w", err), codes.FriendNotFoundErrCode)
 		return
 	}
 
+	s.notifyFriendRequest(c.Request.Context(), event, actor, friend.ID)
 	c.Status(http.StatusNoContent)
 }

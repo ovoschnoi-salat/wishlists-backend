@@ -16,6 +16,7 @@ import (
 	"backend/internal/config"
 	"backend/internal/middlewares"
 	requestuuid "backend/internal/middlewares/uuid"
+	"backend/internal/notifications"
 	"backend/internal/store"
 	"backend/internal/subcodeErrors"
 	"backend/internal/subcodeErrors/codes"
@@ -50,6 +51,11 @@ type accessFixture struct {
 }
 
 func newAccessFixture(t *testing.T) accessFixture {
+	t.Helper()
+	return newAccessFixtureWithNotifier(t, nil)
+}
+
+func newAccessFixtureWithNotifier(t *testing.T, notifier *notifications.FriendRequestNotifier) accessFixture {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -108,13 +114,13 @@ func newAccessFixture(t *testing.T) accessFixture {
 	}
 	q := store.New(pool)
 	f.router.Use(requestuuid.Generator)
-	NewService(q).RegisterHandlers(f.router.Group("", middlewares.NewTgAuthMiddleware("", q, config.DEV)))
+	NewService(q, notifier).RegisterHandlers(f.router.Group("", middlewares.NewTgAuthMiddleware("", q, config.DEV)))
 	return f
 }
 
-func (f accessFixture) exec(t *testing.T, sql string) {
+func (f accessFixture) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	if _, err := f.pool.Exec(context.Background(), sql); err != nil {
+	if _, err := f.pool.Exec(context.Background(), sql, args...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -128,8 +134,12 @@ func (f accessFixture) count(t *testing.T, sql string, want int) {
 }
 
 func (f accessFixture) request(actor int, method, path, body string) *httptest.ResponseRecorder {
+	return f.requestAs(actor, fmt.Sprintf("user%d", actor), method, path, body)
+}
+
+func (f accessFixture) requestAs(actor int, username, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	user := fmt.Sprintf(`{"id":%d,"username":"user%d","first_name":"Test"}`, actor, actor)
+	user := fmt.Sprintf(`{"id":%d,"username":%q,"first_name":"Test"}`, actor, username)
 	req.Header.Set("Authorization", "tma "+url.Values{"user": {user}}.Encode())
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
