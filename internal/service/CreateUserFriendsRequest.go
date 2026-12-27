@@ -39,6 +39,11 @@ func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
 	var friend store.User
 	var err error
 	if id, err := strconv.ParseInt(friendUsernameStr, 10, 64); err == nil {
+		if id == actor.ID {
+			subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.CantSendRequestToYourselfErrCode, nil)
+			return
+		}
+
 		friend, err = s.db.GetUser(c, id)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -49,13 +54,13 @@ func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
 			return
 		}
 	} else {
+		friendUsernameStr = strings.TrimPrefix(friendUsernameStr, "@")
+		friendUsernameStr = strings.ToLower(friendUsernameStr)
+
 		if actor.Username == friendUsernameStr {
 			subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.CantSendRequestToYourselfErrCode, nil)
 			return
 		}
-
-		friendUsernameStr = strings.TrimPrefix(friendUsernameStr, "@")
-		friendUsernameStr = strings.ToLower(friendUsernameStr)
 
 		friend, err = s.db.GetUserByUsername(c, friendUsernameStr)
 		if err != nil {
@@ -66,11 +71,6 @@ func (s *Service) CreateUserFriendsRequest(c *gin.Context) {
 			subcodeErrors.SendResponse(c, http.StatusInternalServerError, codes.InternalErrCode, fmt.Errorf("cannot get user by username: %w", err))
 			return
 		}
-	}
-
-	if friend.ID == actor.ID {
-		subcodeErrors.SendResponse(c, http.StatusBadRequest, codes.CantSendRequestToYourselfErrCode, nil)
-		return
 	}
 
 	var event notifications.FriendRequestEvent

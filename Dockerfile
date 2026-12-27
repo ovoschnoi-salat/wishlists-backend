@@ -18,6 +18,8 @@ WORKDIR /
 
 COPY migrations /migrations
 
+# image had no ca certs
+COPY --from=build-stage /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build-stage /app /app
 
 #USER nonroot:nonroot
