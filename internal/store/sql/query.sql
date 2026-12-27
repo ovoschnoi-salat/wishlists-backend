@@ -70,6 +70,13 @@ WHERE id = $5
   AND owner_id = $6
 RETURNING *;
 
+-- name: RotateWishlistShareLink :one
+UPDATE wishlists
+SET share_uuid = gen_random_uuid()
+WHERE id = sqlc.arg(list_id)
+  AND owner_id = sqlc.arg(owner_id)
+RETURNING share_uuid;
+
 -- name: DeleteWishlist :execrows
 DELETE
 FROM wishlists

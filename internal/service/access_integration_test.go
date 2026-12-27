@@ -302,6 +302,49 @@ func TestDeleteUserWishlistLinkAccess(t *testing.T) {
 	f.check(t, 3, "GET", guestItems+"2", "", 404)
 }
 
+func TestRotateUserWishlistShareLink(t *testing.T) {
+	f := newAccessFixture(t)
+	const rotate = "/api/user/wishlist/share/rotate?wishlist_id="
+	const open = "/api/shared/wishlist?wishlist_uuid="
+
+	var original uuid.UUID
+	if err := f.pool.QueryRow(context.Background(), "SELECT share_uuid FROM wishlists WHERE id = 1").Scan(&original); err != nil {
+		t.Fatal("read original share UUID:", err)
+	}
+	f.check(t, 3, http.MethodGet, open+original.String(), "", http.StatusOK)
+	f.check(t, 4, http.MethodGet, guestItems+"1", "", http.StatusNotFound)
+
+	for _, invalidID := range []string{"", "invalid"} {
+		expectResponseCode(t, f.check(t, 1, http.MethodPost, rotate+invalidID, "", http.StatusBadRequest), codes.InvalidRequestParametersErrCode)
+	}
+	expectResponseCode(t, f.check(t, 3, http.MethodPost, rotate+"1", "", http.StatusNotFound), codes.NotFoundErrCode)
+	expectResponseCode(t, f.check(t, 1, http.MethodPost, rotate+"999", "", http.StatusNotFound), codes.NotFoundErrCode)
+	f.check(t, 3, http.MethodGet, open+original.String(), "", http.StatusOK)
+
+	rotateAsOwner := func(previous uuid.UUID) uuid.UUID {
+		t.Helper()
+		rec := f.check(t, 1, http.MethodPost, rotate+"1", "", http.StatusOK)
+		var response struct {
+			ShareUUID uuid.UUID `json:"share_uuid"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || response.ShareUUID == uuid.Nil || response.ShareUUID == previous {
+			t.Fatal("rotation did not return a new share UUID")
+		}
+		expectResponseCode(t, f.check(t, 4, http.MethodGet, open+previous.String(), "", http.StatusNotFound), codes.NotFoundErrCode)
+		return response.ShareUUID
+	}
+
+	first := rotateAsOwner(original)
+	f.check(t, 3, http.MethodGet, guestItems+"1", "", http.StatusOK)
+	f.check(t, 2, http.MethodGet, guestItems+"1", "", http.StatusOK)
+	f.check(t, 4, http.MethodGet, guestItems+"1", "", http.StatusNotFound)
+	f.check(t, 3, http.MethodGet, open+first.String(), "", http.StatusOK)
+
+	second := rotateAsOwner(first)
+	f.check(t, 4, http.MethodGet, open+second.String(), "", http.StatusOK)
+	f.check(t, 4, http.MethodGet, guestItems+"1", "", http.StatusOK)
+}
+
 func TestWishlistItemsReadSharesAccessSnapshot(t *testing.T) {
 	f := newAccessFixture(t)
 	f.shared(t, 3, 1)

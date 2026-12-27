@@ -121,6 +121,12 @@ definitions:
       count:
         type: integer
     type: object
+  service.RotateWishlistShareLinkResponse:
+    properties:
+      share_uuid:
+        format: uuid
+        type: string
+    type: object
   service.SplitRequestPrivacy:
     enum:
     - unknown
@@ -1203,6 +1209,44 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: returns wishlist items
+      tags:
+      - User
+  /api/user/wishlist/share/rotate:
+    post:
+      description: The previous link expires immediately. Users who already gained
+        access keep it. Each successful request generates a new UUID.
+      parameters:
+      - description: Wishlist ID
+        in: query
+        name: wishlist_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.RotateWishlistShareLinkResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/subcodeErrors.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: replaces the share link for a wishlist owned by the caller
       tags:
       - User
   /api/user/wishlists:

@@ -1171,6 +1171,26 @@ func (q *Queries) RevokeWishlistLinkAccess(ctx context.Context, arg RevokeWishli
 	return err
 }
 
+const rotateWishlistShareLink = `-- name: RotateWishlistShareLink :one
+UPDATE wishlists
+SET share_uuid = gen_random_uuid()
+WHERE id = $1
+  AND owner_id = $2
+RETURNING share_uuid
+`
+
+type RotateWishlistShareLinkParams struct {
+	ListID  int64 `json:"list_id"`
+	OwnerID int64 `json:"owner_id"`
+}
+
+func (q *Queries) RotateWishlistShareLink(ctx context.Context, arg RotateWishlistShareLinkParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, rotateWishlistShareLink, arg.ListID, arg.OwnerID)
+	var share_uuid pgtype.UUID
+	err := row.Scan(&share_uuid)
+	return share_uuid, err
+}
+
 const updateUser = `-- name: UpdateUser :one
 UPDATE users
 SET updated_at = NOW(),
