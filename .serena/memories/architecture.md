@@ -8,6 +8,7 @@ Backend Telegram Mini App для ведения списков желаний и
 - При запуске `main` загружает конфигурацию из переменных окружения, создаёт пул PostgreSQL через `pgxpool`, применяет миграции Goose, связывает хранилище с сервисом и запускает HTTP-сервер. Конфигурация приложения находится в `internal/config`, HTTP-сервер и корректная остановка — в `pkg/http` и `pkg/graceful`.
 - Прикладные маршруты Gin регистрируются в `internal/service/service.go` под `/api`. Middleware в `internal/middlewares/tgAuth.go` обрабатывает Telegram Mini App init data и передаёт данные пользователя через контекст запроса. Обработчики в `internal/service` работают с HTTP DTO, реализуют прикладные сценарии и вызывают `internal/store`. Часть условий доступа выражена в SQL.
 - Swagger генерируется через Swaggo в `docs/`. UI Swagger подключается в окружении DEV. Для наблюдаемости используются zerolog и Prometheus.
+- Правила организации файлов Go-сервиса, внедрения зависимостей, генерации моков и обработки ошибок описаны в `.agents/skills/go-service-logic/SKILL.md`.
 
 ## Данные и сборка
 

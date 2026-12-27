@@ -14,6 +14,8 @@ import (
 	"strings"
 )
 
+//go:generate mockgen -source=$GOFILE -package=mocks -destination=mocks/service_mocks.go
+
 const TelegramBotAPIURL = "https://api.telegram.org"
 
 type FriendRequestEvent string

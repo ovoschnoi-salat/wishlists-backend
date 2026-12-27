@@ -92,3 +92,8 @@ migrate-down: install-utils
 db-dump:
 	mkdir -p backup
 	docker exec -t wishlists-db pg_dump -U $(POSTGRES_USER) wishlists > backup/dump.sql
+
+
+.PHONY: mocks
+mocks:
+	go generate -run="mockgen" ./...

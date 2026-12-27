@@ -25,6 +25,8 @@
 
 ## 4. Implementation & Tooling
 
+- Перед реализацией нового Go-сервиса или изменением прикладной логики существующего сервиса прочитай и применяй навык `go-service-logic` из `.agents/skills/go-service-logic/SKILL.md`.
+
 - Работай с файлами только через Serena. Для навигации используй `fs.list_dir`, `fs.find_file`, `fs.search_for_pattern`, `lsp.get_symbols_overview` и `lsp.find_symbol`. Читай тело только нужного символа. Для конфигурации и Markdown используй ограниченное чтение через `fs.read_file`.
 - Проверь вызывающий код через `lsp.find_referencing_symbols` перед изменением контракта. Для точечного редактирования используй `edit.replace_symbol_body`, `edit.insert_before_symbol` или `edit.insert_after_symbol`. Для переименования используй `lsp.rename_symbol`. Для небольших изменений используй `edit.replace_content` с однозначным совпадением, для новых файлов — `fs.create_text_file`. Никогда не используй shell, сторонний редактор или скрипт для ручных правок исходников.
 - Запускай Git и штатные проверки через `s.shell.execute_shell_command`. Применяй `gofmt -w` к изменённым Go-файлам и используй генераторы по назначению. Выполняй `go vet ./...` и `go test -tags=unit ./...`. Отдельного линтера в текущем checkout нет. Если в репозитории появится настроенный линтер, добавь его к проверкам.
