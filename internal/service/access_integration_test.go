@@ -243,12 +243,18 @@ func TestWishlistAccess(t *testing.T) {
 	for _, id := range []string{"1", "999"} {
 		expectResponseCode(t, f.check(t, 3, "GET", accessList+id, "", 404), codes.NotFoundErrCode)
 	}
-	f.check(t, 1, "PATCH", wishlist+"1", wishlistEdit(true, `,"users_with_link_access":[]`), 200)
+	f.shared(t, 4, 1)
+	f.check(t, 4, "POST", split+"1", "", 204)
+	f.check(t, 1, "PATCH", wishlist+"1", wishlistEdit(true, `,"users_with_link_access":[4]`), 200)
 	f.check(t, 2, "GET", guestItems+"1", "", 200)
 	f.check(t, 3, "GET", guestItems+"1", "", 404)
 	f.check(t, 3, "GET", showSplit+"1", "", 404)
-	f.check(t, 3, "POST", cancel+"1", "", 204)
-	f.check(t, 3, "DELETE", split+"1", "", 204)
+	f.count(t, "SELECT count(*) FROM wishlist_items WHERE id = 1 AND reserved_by IS NULL", 1)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE wish_id = 1 AND user_id = 3", 0)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE wish_id = 1 AND user_id = 4", 1)
+	f.check(t, 4, "GET", guestItems+"1", "", 200)
+	f.check(t, 1, "PATCH", wishlist+"1", wishlistEdit(true, `,"users_with_link_access":[]`), 200)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE wish_id = 1", 0)
 	f.shared(t, 3, 1)
 	f.check(t, 1, "PATCH", wishlist+"1", wishlistEdit(true, `,"users_with_access":[]`), 200)
 	f.check(t, 2, "GET", guestItems+"1", "", 404)
@@ -278,6 +284,11 @@ func TestDeleteUserWishlistLinkAccess(t *testing.T) {
 	f.shared(t, 3, 1)
 	f.shared(t, 3, 2)
 	f.shared(t, 4, 1)
+	f.check(t, 3, "POST", reserve+"1", "", 204)
+	f.check(t, 3, "POST", reserve+"2", "", 204)
+	f.check(t, 3, "POST", split+"1", "", 204)
+	f.check(t, 3, "POST", split+"2", "", 204)
+	f.check(t, 4, "POST", split+"1", "", 204)
 
 	for _, query := range []string{"invalid&user_id=3", "1", "1&user_id=invalid"} {
 		expectResponseCode(t, f.check(t, 1, "DELETE", revoke+query, "", 400), codes.InvalidRequestParametersErrCode)
@@ -291,12 +302,21 @@ func TestDeleteUserWishlistLinkAccess(t *testing.T) {
 	f.check(t, 3, "GET", guestItems+"1", "", 404)
 	f.check(t, 3, "GET", guestItems+"2", "", 200)
 	f.check(t, 4, "GET", guestItems+"1", "", 200)
+	f.count(t, "SELECT count(*) FROM wishlist_items WHERE id = 1 AND reserved_by IS NULL", 1)
+	f.count(t, "SELECT count(*) FROM wishlist_items WHERE id = 2 AND reserved_by = 3", 1)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE user_id = 3 AND list_id = 1", 0)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE user_id = 3 AND list_id = 2", 1)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE user_id = 4 AND list_id = 1", 1)
 	f.shared(t, 3, 1)
 	f.check(t, 3, "GET", guestItems+"1", "", 200)
 
 	f.exec(t, "INSERT INTO wishlist_link_access (list_id, user_id) VALUES (1, 2)")
+	f.check(t, 2, "POST", reserve+"1", "", 204)
+	f.check(t, 2, "POST", split+"1", "", 204)
 	f.check(t, 1, "DELETE", revoke+"1&user_id=2", "", 204)
 	f.check(t, 2, "GET", guestItems+"1", "", 200)
+	f.count(t, "SELECT count(*) FROM wishlist_items WHERE id = 1 AND reserved_by IS NULL", 1)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE user_id = 2 AND list_id = 1", 0)
 
 	f.check(t, 1, "DELETE", revoke+"2&user_id=3", "", 204)
 	f.check(t, 3, "GET", guestItems+"2", "", 404)
@@ -485,9 +505,14 @@ func TestWishlistAccessRollback(t *testing.T) {
 
 	f.shared(t, 3, 1)
 	f.exec(t, `DROP TRIGGER refuse_acl_change ON wishlist_access_list;
-		CREATE TRIGGER refuse_link_change BEFORE DELETE ON wishlist_link_access
+		CREATE TRIGGER refuse_split_cleanup BEFORE DELETE ON wishlist_items_split_requests
 		FOR EACH ROW EXECUTE FUNCTION refuse_acl_change();`)
+	f.check(t, 3, "POST", reserve+"1", "", 204)
+	f.check(t, 3, "POST", split+"1", "", 204)
 	f.check(t, 1, "PATCH", wishlist+"1", wishlistEdit(false, `,"users_with_link_access":[]`), 500)
+	f.check(t, 1, "DELETE", "/api/user/wishlist/access/link?wishlist_id=1&user_id=3", "", 500)
+	f.count(t, "SELECT count(*) FROM wishlist_items WHERE id = 1 AND reserved_by = 3", 1)
+	f.count(t, "SELECT count(*) FROM wishlist_items_split_requests WHERE user_id = 3 AND list_id = 1", 1)
 	f.count(t, "SELECT count(*) FROM wishlists WHERE id = 1 AND is_private AND title = 'private'", 1)
 	f.count(t, "SELECT count(*) FROM wishlist_access_list WHERE list_id = 1 AND user_id = 2", 1)
 	f.count(t, "SELECT count(*) FROM wishlist_link_access WHERE list_id = 1 AND user_id = 3", 1)

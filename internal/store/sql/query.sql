@@ -348,18 +348,31 @@ WHERE f.user_id = sqlc.arg(owner_id)
   AND f.friend_id = ANY (sqlc.arg(user_ids)::bigint[])
 ON CONFLICT DO NOTHING;
 
--- name: RevokeWishlistLinkAccess :exec
-DELETE FROM wishlist_link_access
-WHERE list_id = sqlc.arg(list_id)
-  AND NOT (user_id = ANY (sqlc.arg(keep_user_ids)::bigint[]));
-
--- name: DeleteWishlistLinkAccess :execrows
-DELETE FROM wishlist_link_access a
-USING wishlists w
-WHERE a.list_id = w.id
-  AND w.id = sqlc.arg(list_id)
-  AND w.owner_id = sqlc.arg(owner_id)
-  AND a.user_id = sqlc.arg(user_id);
+-- name: RevokeWishlistLinkAccess :one
+WITH revoked AS (
+    DELETE FROM wishlist_link_access a
+    USING wishlists w
+    WHERE a.list_id = w.id
+      AND w.id = sqlc.arg(list_id)
+      AND w.owner_id = sqlc.arg(owner_id)
+      AND CASE
+          WHEN sqlc.narg(target_user_id)::bigint IS NOT NULL THEN a.user_id = sqlc.narg(target_user_id)::bigint
+          ELSE NOT (a.user_id = ANY (sqlc.arg(keep_user_ids)::bigint[]))
+      END
+    RETURNING a.list_id, a.user_id
+),
+cleared_reservations AS (
+    UPDATE wishlist_items i
+    SET reserved_by = NULL
+    FROM revoked r
+    WHERE i.wishlist_id = r.list_id AND i.reserved_by = r.user_id
+),
+deleted_split_requests AS (
+    DELETE FROM wishlist_items_split_requests s
+    USING revoked r
+    WHERE s.list_id = r.list_id AND s.user_id = r.user_id
+)
+SELECT count(*) FROM revoked;
 
 -- name: CheckWishSplitRequestsAccess :one
 SELECT i.id

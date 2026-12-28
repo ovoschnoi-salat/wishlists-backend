@@ -459,29 +459,6 @@ func (q *Queries) DeleteWishlist(ctx context.Context, arg DeleteWishlistParams) 
 	return result.RowsAffected(), nil
 }
 
-const deleteWishlistLinkAccess = `-- name: DeleteWishlistLinkAccess :execrows
-DELETE FROM wishlist_link_access a
-USING wishlists w
-WHERE a.list_id = w.id
-  AND w.id = $1
-  AND w.owner_id = $2
-  AND a.user_id = $3
-`
-
-type DeleteWishlistLinkAccessParams struct {
-	ListID  int64 `json:"list_id"`
-	OwnerID int64 `json:"owner_id"`
-	UserID  int64 `json:"user_id"`
-}
-
-func (q *Queries) DeleteWishlistLinkAccess(ctx context.Context, arg DeleteWishlistLinkAccessParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteWishlistLinkAccess, arg.ListID, arg.OwnerID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const denyFriendsRequest = `-- name: DenyFriendsRequest :execrows
 DELETE
 FROM friends_requests
@@ -1155,20 +1132,50 @@ func (q *Queries) ResetWishlistItemsSplitRequestsForFriend(ctx context.Context, 
 	return result.RowsAffected(), nil
 }
 
-const revokeWishlistLinkAccess = `-- name: RevokeWishlistLinkAccess :exec
-DELETE FROM wishlist_link_access
-WHERE list_id = $1
-  AND NOT (user_id = ANY ($2::bigint[]))
+const revokeWishlistLinkAccess = `-- name: RevokeWishlistLinkAccess :one
+WITH revoked AS (
+    DELETE FROM wishlist_link_access a
+    USING wishlists w
+    WHERE a.list_id = w.id
+      AND w.id = $1
+      AND w.owner_id = $2
+      AND CASE
+          WHEN $3::bigint IS NOT NULL THEN a.user_id = $3::bigint
+          ELSE NOT (a.user_id = ANY ($4::bigint[]))
+      END
+    RETURNING a.list_id, a.user_id
+),
+cleared_reservations AS (
+    UPDATE wishlist_items i
+    SET reserved_by = NULL
+    FROM revoked r
+    WHERE i.wishlist_id = r.list_id AND i.reserved_by = r.user_id
+),
+deleted_split_requests AS (
+    DELETE FROM wishlist_items_split_requests s
+    USING revoked r
+    WHERE s.list_id = r.list_id AND s.user_id = r.user_id
+)
+SELECT count(*) FROM revoked
 `
 
 type RevokeWishlistLinkAccessParams struct {
-	ListID      int64   `json:"list_id"`
-	KeepUserIds []int64 `json:"keep_user_ids"`
+	ListID       int64       `json:"list_id"`
+	OwnerID      int64       `json:"owner_id"`
+	TargetUserID pgtype.Int8 `json:"target_user_id"`
+	KeepUserIds  []int64     `json:"keep_user_ids"`
 }
 
-func (q *Queries) RevokeWishlistLinkAccess(ctx context.Context, arg RevokeWishlistLinkAccessParams) error {
-	_, err := q.db.Exec(ctx, revokeWishlistLinkAccess, arg.ListID, arg.KeepUserIds)
-	return err
+func (q *Queries) RevokeWishlistLinkAccess(ctx context.Context, arg RevokeWishlistLinkAccessParams) (int64, error) {
+	row := q.db.QueryRow(ctx, revokeWishlistLinkAccess,
+		arg.ListID,
+		arg.OwnerID,
+		arg.TargetUserID,
+		arg.KeepUserIds,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const rotateWishlistShareLink = `-- name: RotateWishlistShareLink :one

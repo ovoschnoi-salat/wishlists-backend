@@ -11,11 +11,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // DeleteUserWishlistLinkAccess godoc
 // @Summary revokes one user's link access to a wishlist owned by the caller
-// @Description Opening the current share link can grant access again.
+// @Description Revoking the grant clears the user's reservations and split requests in this wishlist. Opening the current share link can grant access again.
 // @Tags User
 // @Router /api/user/wishlist/access/link [delete]
 // @Security ApiKeyAuth
@@ -45,8 +46,8 @@ func (s *Service) DeleteUserWishlistLinkAccess(c *gin.Context) {
 	}
 
 	err = s.withLockedUsers(c, authData.User.ID, authData.User.ID, func(q *store.Queries) error {
-		count, err := q.DeleteWishlistLinkAccess(c, store.DeleteWishlistLinkAccessParams{
-			ListID: wishlistID, OwnerID: authData.User.ID, UserID: userID,
+		count, err := q.RevokeWishlistLinkAccess(c, store.RevokeWishlistLinkAccessParams{
+			ListID: wishlistID, OwnerID: authData.User.ID, TargetUserID: pgtype.Int8{Int64: userID, Valid: true},
 		})
 		if err == nil && count == 0 {
 			return pgx.ErrNoRows

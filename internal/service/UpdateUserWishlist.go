@@ -14,13 +14,11 @@ import (
 
 type UpdateWishlistRequest struct {
 	CreateWishlistRequest
-	UsersWithLinkAccess []int64 `json:"users_with_link_access"`
 }
 
 // UpdateUserWishlist godoc
 // @Summary updates wishlist and its access grants
 // @Description For a private wishlist, an omitted users_with_access preserves friend grants and an empty array clears them.
-// @Description An optional users_with_link_access array retains only the listed existing link grants. Omit it to preserve all link grants.
 // @Tags User
 // @Router /api/user/wishlist [patch]
 // @Security ApiKeyAuth
@@ -74,12 +72,7 @@ func (s *Service) UpdateUserWishlist(c *gin.Context) {
 				return err
 			}
 		}
-		if req.UsersWithLinkAccess == nil {
-			return nil
-		}
-		return q.RevokeWishlistLinkAccess(c, store.RevokeWishlistLinkAccessParams{
-			ListID: wishlist.ID, KeepUserIds: req.UsersWithLinkAccess,
-		})
+		return nil
 	})
 	if err != nil {
 		sendAccessError(c, fmt.Errorf("updating wishlist: %w", err), codes.NotFoundErrCode)

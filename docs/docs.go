@@ -1084,7 +1084,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
-                "description": "For a private wishlist, an omitted users_with_access preserves friend grants and an empty array clears them.\nAn optional users_with_link_access array retains only the listed existing link grants. Omit it to preserve all link grants.",
+                "description": "For a private wishlist, an omitted users_with_access preserves friend grants and an empty array clears them.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1211,7 +1211,7 @@ const docTemplate = `{
         },
         "/api/user/wishlist/access/link": {
             "delete": {
-                "description": "Opening the current share link can grant access again.",
+                "description": "Revoking the grant clears the user's reservations and split requests in this wishlist. Opening the current share link can grant access again.",
                 "tags": [
                     "User"
                 ],
@@ -1878,12 +1878,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "users_with_access": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
-                },
-                "users_with_link_access": {
                     "type": "array",
                     "items": {
                         "type": "integer"
